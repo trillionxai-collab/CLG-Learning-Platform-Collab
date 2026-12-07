@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { adminClient, createTestUser, deleteUsersByEmail } from "../helpers/db";
+import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
 import { signIn } from "../helpers/auth";
 
 // Seed learner (no paid purchase) and the seeded course ids.
@@ -181,17 +181,8 @@ test.describe("Course details", () => {
 });
 
 test("a learner with access sees no banner or locks, and Continue", async ({ page }) => {
-  const db = adminClient();
   const user = await createTestUser();
-  const { error } = await db.from("purchases").insert({
-    user_id: user.id,
-    razorpay_order_id: `order_e2e_${Date.now()}`,
-    razorpay_payment_id: `pay_e2e_${Date.now()}`,
-    amount_paise: 19900,
-    status: "paid",
-    paid_at: new Date().toISOString(),
-  });
-  expect(error).toBeNull();
+  await grantAccess(user.id);
   try {
     await signIn(page, user.email);
     await page.goto("/");
@@ -205,7 +196,7 @@ test("a learner with access sees no banner or locks, and Continue", async ({ pag
     const next = page.getByRole("link", { name: "Continue", exact: true });
     await expect(next).toHaveAttribute("href", /\/courses\/vijaya-basics\/lessons\/[0-9a-f-]{36}$/);
   } finally {
-    await db.from("purchases").delete().eq("user_id", user.id);
+    await revokeAccess(user.id);
     await deleteUsersByEmail([user.email]);
   }
 });

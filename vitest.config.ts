@@ -12,6 +12,9 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/unit/**/*.test.ts"],
+    // The integration tests use supabase-js, which needs a global WebSocket
+    // (Node 22+, or Node 20 behind this flag).
+    execArgv: typeof WebSocket === "undefined" ? ["--experimental-websocket"] : [],
+    include: ["tests/unit/**/*.test.ts", "tests/integration/**/*.test.ts"],
   },
 });

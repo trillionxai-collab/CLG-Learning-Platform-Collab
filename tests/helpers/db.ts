@@ -62,3 +62,27 @@ export async function deleteUsersByEmail(emails: string[]): Promise<void> {
     .in("email", emails.map((e) => e.toLowerCase()));
   for (const { id } of data ?? []) await db.auth.admin.deleteUser(id);
 }
+
+/**
+ * Gives a user platform access with a paid purchase. Pair it with
+ * `revokeAccess` in cleanup: `purchases.user_id` is `on delete restrict`, so
+ * the purchase must be deleted before the user.
+ */
+export async function grantAccess(userId: string): Promise<void> {
+  const stamp = `${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  const { error } = await adminClient().from("purchases").insert({
+    user_id: userId,
+    razorpay_order_id: `order_test_${stamp}`,
+    razorpay_payment_id: `pay_test_${stamp}`,
+    amount_paise: 19900,
+    status: "paid",
+    paid_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+/** Removes the user's purchases so the user itself can be deleted. */
+export async function revokeAccess(userId: string): Promise<void> {
+  const { error } = await adminClient().from("purchases").delete().eq("user_id", userId);
+  if (error) throw error;
+}

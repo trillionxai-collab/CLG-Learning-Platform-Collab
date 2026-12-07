@@ -142,3 +142,27 @@ describe("isOwnAvatarPath", () => {
     expect(createSignedUrl).not.toHaveBeenCalled();
   });
 });
+
+describe("canWatchLesson", () => {
+  const cases: [hasAccess: boolean, isFreePreview: boolean, expected: boolean][] = [
+    [false, false, false],
+    [false, true, true],
+    [true, false, true],
+    [true, true, true],
+  ];
+  for (const [hasAccess, isFreePreview, expected] of cases) {
+    it(`published lesson, hasAccess=${hasAccess}, free preview=${isFreePreview} -> ${expected}`, async () => {
+      const { canWatchLesson } = await import("@/lib/access");
+      expect(canWatchLesson({ hasAccess }, { status: "published", is_free_preview: isFreePreview })).toBe(expected);
+    });
+  }
+
+  it("a draft lesson is never watchable", async () => {
+    const { canWatchLesson } = await import("@/lib/access");
+    for (const hasAccess of [true, false]) {
+      for (const isFreePreview of [true, false]) {
+        expect(canWatchLesson({ hasAccess }, { status: "draft", is_free_preview: isFreePreview })).toBe(false);
+      }
+    }
+  });
+});

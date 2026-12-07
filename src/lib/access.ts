@@ -59,6 +59,33 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   };
 });
 
+/**
+ * Whether a learner may play a lesson: it must be published, and the learner
+ * needs platform access unless it is the course's free preview.
+ */
+export function canWatchLesson(
+  viewer: { hasAccess: boolean },
+  lesson: { status: string; is_free_preview: boolean },
+): boolean {
+  return lesson.status === "published" && (viewer.hasAccess || lesson.is_free_preview);
+}
+
+/**
+ * Identity and access for server actions that must not trust the client:
+ * the user id comes from the verified session claims and access from the
+ * `has_platform_access()` database function. Lighter than `getViewer` (no
+ * profile or avatar lookups). Throws when signed out or on a lookup error.
+ */
+export async function getUserAccess(): Promise<{ userId: string; hasAccess: boolean }> {
+  const supabase = await createServerClient();
+  const { data } = await supabase.auth.getClaims();
+  const userId = data?.claims?.sub;
+  if (!userId) throw new Error("Not signed in");
+  const access = await supabase.rpc("has_platform_access");
+  if (access.error) throw new Error(`Could not check access: ${access.error.message}`);
+  return { userId, hasAccess: access.data === true };
+}
+
 const AVATAR_FILE = /^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/;
 
 /**

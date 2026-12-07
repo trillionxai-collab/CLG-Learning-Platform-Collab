@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatClock, formatDuration, lessonCountLabel } from "@/lib/format";
+import { formatBytes, formatClock, formatDuration, lessonCountLabel } from "@/lib/format";
 
 describe("formatDuration", () => {
   it("shows hours and minutes", () => {
@@ -28,5 +28,16 @@ describe("lessonCountLabel", () => {
   it("pluralises", () => {
     expect(lessonCountLabel(1)).toBe("1 Lesson");
     expect(lessonCountLabel(4)).toBe("4 Lessons");
+  });
+});
+
+describe("formatBytes", () => {
+  it("scales to B, KB, MB and GB", () => {
+    expect(formatBytes(900)).toBe("900 B");
+    expect(formatBytes(1024)).toBe("1 KB");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(2516582)).toBe("2.4 MB");
+    expect(formatBytes(15 * 1024 * 1024)).toBe("15 MB");
+    expect(formatBytes(1024 ** 3)).toBe("1 GB");
   });
 });

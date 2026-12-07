@@ -70,28 +70,30 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
           <h2 className="font-headline text-headline-sm text-on-surface">Course Curriculum</h2>
           <ol
             aria-label="Lessons"
-            className="divide-y divide-outline-variant rounded-md border border-outline-variant"
+            className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant"
           >
             {course.lessons.map((lesson) => (
-              <li
-                key={lesson.id}
-                className="flex items-center justify-between gap-gutter-md p-gutter-md"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="font-title text-title-sm text-on-surface md:text-title-md">
-                    {lesson.position}. {lesson.title}
-                  </p>
-                  <p className="font-mono text-mono-sm tabular-nums text-on-surface-variant">
-                    {formatClock(lesson.durationSeconds)}
-                  </p>
-                </div>
-                {viewer.hasAccess ? (
-                  <Icon name="play_circle" className="text-title-md text-primary" />
-                ) : lesson.isFreePreview ? (
-                  <Badge tone="success">Free Preview</Badge>
-                ) : (
-                  <Icon name="lock" label="Locked" className="text-title-md text-on-surface-variant" />
-                )}
+              <li key={lesson.id}>
+                <Link
+                  href={`/courses/${course.slug}/lessons/${lesson.id}`}
+                  className="flex items-center justify-between gap-gutter-md p-gutter-md hover:bg-surface-container-low"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-title text-title-sm text-on-surface md:text-title-md">
+                      {lesson.position}. {lesson.title}
+                    </p>
+                    <p className="font-mono text-mono-sm tabular-nums text-on-surface-variant">
+                      {formatClock(lesson.durationSeconds)}
+                    </p>
+                  </div>
+                  {viewer.hasAccess ? (
+                    <Icon name="play_circle" className="text-title-md text-primary" />
+                  ) : lesson.isFreePreview ? (
+                    <Badge tone="success">Free Preview</Badge>
+                  ) : (
+                    <Icon name="lock" label="Locked" className="text-title-md text-on-surface-variant" />
+                  )}
+                </Link>
               </li>
             ))}
           </ol>

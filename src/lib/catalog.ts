@@ -22,7 +22,9 @@ export type LessonItem = {
   id: string;
   position: number;
   title: string;
+  description: string;
   durationSeconds: number;
+  thumbnailPath: string | null;
   isFreePreview: boolean;
 };
 
@@ -73,7 +75,7 @@ export async function getPublishedCourse(slug: string): Promise<CourseDetails | 
     .from("courses")
     .select(
       `id, slug, title, description, topic, thumbnail_path,
-       lessons(id, position, title, duration_seconds, is_free_preview, status)`,
+       lessons(id, position, title, description, duration_seconds, thumbnail_path, is_free_preview, status)`,
     )
     .eq("slug", slug)
     .eq("status", "published")
@@ -87,7 +89,9 @@ export async function getPublishedCourse(slug: string): Promise<CourseDetails | 
     id: l.id,
     position: l.position,
     title: l.title,
+    description: l.description,
     durationSeconds: l.duration_seconds,
+    thumbnailPath: l.thumbnail_path,
     isFreePreview: l.is_free_preview,
   }));
   return {
@@ -173,4 +177,56 @@ export async function getResumeLessonId(
   if (error) throw new Error(`Could not load progress: ${error.message}`);
   const done = new Set(data.filter((p) => p.completed_at).map((p) => p.lesson_id));
   return (lessons.find((l) => !done.has(l.id)) ?? lessons[0]).id;
+}
+
+/**
+ * The Bunny video id of a lesson. Only for lessons the viewer may watch: the
+ * page signs it on the server and must never pass the raw id to the client.
+ */
+export async function getLessonVideoId(lessonId: string): Promise<string> {
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("lessons")
+    .select("bunny_video_id")
+    .eq("id", lessonId)
+    .single();
+  if (error) throw new Error(`Could not load video: ${error.message}`);
+  return data.bunny_video_id;
+}
+
+export type LessonProgressItem = { lessonId: string; lastPosition: number; completed: boolean };
+
+/** The learner's own progress rows for these lessons. */
+export async function getLessonProgress(
+  userId: string,
+  lessonIds: string[],
+): Promise<LessonProgressItem[]> {
+  if (lessonIds.length === 0) return [];
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("lesson_progress")
+    .select("lesson_id, last_position, completed_at")
+    .eq("user_id", userId)
+    .in("lesson_id", lessonIds);
+  if (error) throw new Error(`Could not load progress: ${error.message}`);
+  return data.map((p) => ({
+    lessonId: p.lesson_id,
+    lastPosition: p.last_position,
+    completed: p.completed_at !== null,
+  }));
+}
+
+export type ResourceItem = { id: string; title: string; type: string; sizeBytes: number };
+
+/** Published resources of a course. The file path stays on the server. */
+export async function getCourseResources(courseId: string): Promise<ResourceItem[]> {
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("resources")
+    .select("id, title, type, size_bytes")
+    .eq("course_id", courseId)
+    .eq("status", "published")
+    .order("created_at");
+  if (error) throw new Error(`Could not load resources: ${error.message}`);
+  return data.map((r) => ({ id: r.id, title: r.title, type: r.type, sizeBytes: r.size_bytes }));
 }

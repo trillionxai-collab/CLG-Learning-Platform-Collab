@@ -18,3 +18,16 @@ export function formatClock(seconds: number): string {
 export function lessonCountLabel(count: number): string {
   return `${count} ${count === 1 ? "Lesson" : "Lessons"}`;
 }
+
+/** File size for resource rows, e.g. 2516582 -> "2.4 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 ? Math.round(value) : Number(value.toFixed(1))} ${units[unit]}`;
+}

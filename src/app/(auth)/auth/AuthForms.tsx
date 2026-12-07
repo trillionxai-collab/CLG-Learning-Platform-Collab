@@ -21,7 +21,13 @@ import {
 type Tab = "signin" | "signup";
 
 /** 0a. Sign In / Sign Up tabs with the platform guide video. */
-export function AuthForms({ initialTab }: { initialTab: Tab }) {
+export function AuthForms({
+  initialTab,
+  guideEmbedUrl,
+}: {
+  initialTab: Tab;
+  guideEmbedUrl: string | null;
+}) {
   const [tab, setTab] = useState<Tab>(initialTab);
 
   return (
@@ -33,7 +39,7 @@ export function AuthForms({ initialTab }: { initialTab: Tab }) {
         subtitle="Create a free account to browse all courses & materials"
       />
 
-      <GuideVideo />
+      <GuideVideo embedUrl={guideEmbedUrl} />
 
       <div
         role="tablist"
@@ -67,22 +73,46 @@ export function AuthForms({ initialTab }: { initialTab: Tab }) {
 }
 
 /**
- * "How I can make use of this platform". TODO(Task 6): play the guide video
- * with signEmbedUrl(NEXT_PUBLIC_GUIDE_VIDEO_ID); until then only the
- * thumbnail is shown.
+ * "How I can make use of this platform". Shows the thumbnail; the signed
+ * embed (made on the server) is only loaded once the visitor presses play, so
+ * the auth page does not pull in the player by default. Without an embed URL
+ * the thumbnail stays as a plain card.
  */
-function GuideVideo() {
+function GuideVideo({ embedUrl }: { embedUrl: string | null }) {
+  const [playing, setPlaying] = useState(false);
+
   return (
     <section className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-low">
       <div className="relative aspect-video bg-on-surface">
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-gutter-xs bg-on-surface/35 p-gutter-sm text-center">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface text-primary shadow-sm md:h-12 md:w-12">
-            <Icon name="play_arrow" filled className="text-headline-md" />
-          </span>
-          <span className="rounded-full bg-on-surface/80 px-gutter-sm py-0.5 font-label text-label-md text-surface">
-            Platform Guide
-          </span>
-        </div>
+        {playing && embedUrl ? (
+          <iframe
+            src={`${embedUrl}&autoplay=true`}
+            title="How I can make use of this platform"
+            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            className="absolute inset-0 h-full w-full border-0"
+          />
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-gutter-xs bg-on-surface/35 p-gutter-sm text-center">
+            {embedUrl ? (
+              <button
+                type="button"
+                aria-label="Play the platform guide"
+                onClick={() => setPlaying(true)}
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-surface text-primary shadow-sm md:h-12 md:w-12"
+              >
+                <Icon name="play_arrow" filled className="text-headline-md" />
+              </button>
+            ) : (
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface text-primary shadow-sm md:h-12 md:w-12">
+                <Icon name="play_arrow" filled className="text-headline-md" />
+              </span>
+            )}
+            <span className="rounded-full bg-on-surface/80 px-gutter-sm py-0.5 font-label text-label-md text-surface">
+              Platform Guide
+            </span>
+          </div>
+        )}
       </div>
       <div className="flex items-center justify-between gap-gutter-xs px-gutter-sm py-gutter-xs">
         <p className="font-label text-label-md text-on-surface">
