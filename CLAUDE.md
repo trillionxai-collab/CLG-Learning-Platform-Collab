@@ -12,4 +12,13 @@ Read `memory/` at the start of each session and keep it updated as you work:
 - `research.md`: key findings on stack, payments, legal
 - `progress.md`: next steps, open questions, log
 
-No application code yet. Add build and test commands here once the stack is chosen.
+## Stack and commands
+
+Next.js (App Router, `src/`, TypeScript) + Tailwind CSS v4 + Supabase (Postgres, Auth, Storage) + Bunny Stream + Razorpay. Next.js 16 uses `src/proxy.ts` (not `middleware.ts`). Design tokens from Stitch live in `src/app/globals.css` (`@theme`). Env vars are validated lazily in `src/lib/env.ts`; copy `.env.example` to `.env.local`.
+
+- `npm run dev`: dev server on http://localhost:3000
+- `npm test`: unit tests (Vitest, `tests/unit`)
+- `npm run test:e2e`: Playwright (`tests/e2e`, starts `npm run dev`)
+- `npm run db:test`: `supabase test db` (pgTAP)
+- `npm run lint`, `npm run build`
+- local DB: `supabase start`; reset with `supabase db reset`
