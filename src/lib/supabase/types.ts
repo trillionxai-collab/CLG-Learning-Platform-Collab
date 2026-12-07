@@ -413,6 +413,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_content_stats: {
+        Args: never
+        Returns: {
+          id: string
+          kind: string
+          total: number
+        }[]
+      }
       admin_overview_stats: {
         Args: never
         Returns: {
@@ -457,6 +465,14 @@ export type Database = {
       mark_purchase_paid: {
         Args: { method: string; order_id: string; payment_id: string }
         Returns: string
+      }
+      reorder_lessons: {
+        Args: { p_course_id: string; p_ordered_ids: string[] }
+        Returns: undefined
+      }
+      set_lesson_free_preview: {
+        Args: { p_enabled: boolean; p_lesson_id: string }
+        Returns: undefined
       }
     }
     Enums: {

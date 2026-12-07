@@ -15,16 +15,19 @@ vi.mock("@/lib/env.public", () => ({
   },
 }));
 
+const getSession = vi.fn(async () => ({ data: { session: { access_token: "token-123" } as { access_token: string } | null } }));
 const upload = vi.fn<(path: string, file: File) => Promise<{ error: { message: string } | null }>>();
 const from = vi.fn((bucket: string) => ({ upload: (path: string, file: File) => upload(path, file), bucket }));
 vi.mock("@/lib/supabase/browser", () => ({
   createBrowserClient: () => ({
     storage: { from },
-    auth: { getSession: async () => ({ data: { session: { access_token: "token-123" } } }) },
+    auth: { getSession },
   }),
 }));
 
+type TusRequest = { setHeader: (name: string, value: string) => void };
 type TusOptions = Record<string, unknown> & {
+  onBeforeRequest: (req: TusRequest) => Promise<void>;
   onProgress: (sent: number, total: number) => void;
   onSuccess: () => void;
   onError: (e: Error) => void;
@@ -32,12 +35,15 @@ type TusOptions = Record<string, unknown> & {
 let tusOptions: TusOptions;
 let tusFail: Error | null = null;
 const start = vi.fn();
+const findPreviousUploads = vi.fn(async () => [{ uploadUrl: "http://old/upload/1" }]);
+const resumeFromPreviousUpload = vi.fn();
 vi.mock("tus-js-client", () => ({
   Upload: class {
     constructor(_file: unknown, options: TusOptions) {
       tusOptions = options;
     }
-    findPreviousUploads = async () => [];
+    findPreviousUploads = findPreviousUploads;
+    resumeFromPreviousUpload = resumeFromPreviousUpload;
     start = () => {
       start();
       if (tusFail) tusOptions.onError(tusFail);
@@ -59,6 +65,10 @@ beforeEach(() => {
   upload.mockResolvedValue({ error: null });
   start.mockClear();
   from.mockClear();
+  findPreviousUploads.mockClear();
+  resumeFromPreviousUpload.mockClear();
+  getSession.mockClear();
+  getSession.mockResolvedValue({ data: { session: { access_token: "token-123" } } });
 });
 
 describe("uploadFile", () => {
@@ -89,7 +99,11 @@ describe("uploadFile", () => {
     expect(tusOptions.chunkSize).toBe(6 * MB);
     expect(tusOptions.uploadDataDuringCreation).toBe(true);
     expect(tusOptions.removeFingerprintOnSuccess).toBe(true);
-    expect(tusOptions.headers).toEqual({ authorization: "Bearer token-123", apikey: "anon-key" });
+    // The access token is set per request (below), not here: both would be sent.
+    expect(tusOptions.headers).toEqual({ apikey: "anon-key" });
+    const setHeader = vi.fn();
+    await tusOptions.onBeforeRequest({ setHeader });
+    expect(setHeader).toHaveBeenCalledWith("authorization", "Bearer token-123");
     expect(tusOptions.metadata).toEqual({
       bucketName: "resources",
       objectName: "course/y.pdf",
@@ -109,5 +123,44 @@ describe("uploadFile", () => {
     tusFail = new Error("tus failed");
     const { uploadFile } = await import("@/lib/storage");
     await expect(uploadFile("resources", "p.pdf", fileOfSize(7 * MB))).rejects.toThrow("tus failed");
+  });
+
+  it("never resumes a previous upload, which may belong to another object path", async () => {
+    const { uploadFile } = await import("@/lib/storage");
+    await uploadFile("resources", "course/new.pdf", fileOfSize(7 * MB));
+    expect(findPreviousUploads).not.toHaveBeenCalled();
+    expect(resumeFromPreviousUpload).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetches a fresh session token before every request", async () => {
+    const { uploadFile } = await import("@/lib/storage");
+    await uploadFile("resources", "p.pdf", fileOfSize(7 * MB));
+
+    getSession.mockResolvedValue({ data: { session: { access_token: "refreshed-token" } } });
+    const setHeader = vi.fn();
+    await tusOptions.onBeforeRequest({ setHeader });
+    expect(setHeader).toHaveBeenCalledWith("authorization", "Bearer refreshed-token");
+  });
+
+  it("falls back to the token it started with when the session cannot be read before a request", async () => {
+    const { uploadFile } = await import("@/lib/storage");
+    await uploadFile("resources", "p.pdf", fileOfSize(7 * MB));
+
+    getSession.mockResolvedValue({ data: { session: null } });
+    const setHeader = vi.fn();
+    await tusOptions.onBeforeRequest({ setHeader });
+    expect(setHeader).toHaveBeenCalledWith("authorization", "Bearer token-123");
+  });
+
+  it("falls back to application/octet-stream when the file has no type", async () => {
+    const { uploadFile } = await import("@/lib/storage");
+    const untyped = new File([new Uint8Array(7 * MB)], "worksheet");
+    await uploadFile("resources", "course/w", untyped);
+    expect(tusOptions.metadata).toEqual({
+      bucketName: "resources",
+      objectName: "course/w",
+      contentType: "application/octet-stream",
+    });
   });
 });

@@ -29,6 +29,8 @@ function resumableEndpoint(): string {
  * stale copy). Files up to 6 MB go in one request; larger ones use the
  * resumable (tus) protocol. Storage RLS decides whether the signed-in user
  * may write the path. `onProgress` receives 0-100 (resumable uploads only).
+ * A resumable upload retries dropped requests itself but does not resume
+ * after the page is reloaded.
  */
 export async function uploadFile(
   bucket: string,
@@ -52,8 +54,19 @@ export async function uploadFile(
   await new Promise<void>((resolve, reject) => {
     const upload = new Upload(file, {
       endpoint: resumableEndpoint(),
-      headers: { authorization: `Bearer ${token}`, apikey: publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY },
-      metadata: { bucketName: bucket, objectName: path, contentType: file.type },
+      headers: { apikey: publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY },
+      // A long upload outlives the access token, so every request re-reads the
+      // session (supabase-js refreshes it when it is close to expiring). The
+      // header is set only here: setting it in `headers` too would send it twice.
+      onBeforeRequest: async (req) => {
+        const { data: current } = await supabase.auth.getSession();
+        req.setHeader("authorization", `Bearer ${current.session?.access_token ?? token}`);
+      },
+      metadata: {
+        bucketName: bucket,
+        objectName: path,
+        contentType: file.type || "application/octet-stream",
+      },
       chunkSize: TUS_CHUNK_BYTES,
       uploadDataDuringCreation: true,
       removeFingerprintOnSuccess: true,
@@ -62,9 +75,9 @@ export async function uploadFile(
       onError: reject,
       onSuccess: () => resolve(),
     });
-    upload.findPreviousUploads().then((previous) => {
-      if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
-      upload.start();
-    }, reject);
+    // No resume from a previous upload: its fingerprint ignores the object
+    // path, so it could continue an old upload to an old path while the
+    // caller records the new one. Each call starts a fresh upload.
+    upload.start();
   });
 }

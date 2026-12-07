@@ -21,6 +21,8 @@ export const serverSchema = z.object({
   BUNNY_LIBRARY_ID: required,
   BUNNY_API_KEY: required, // library API key
   BUNNY_TOKEN_KEY: required, // token authentication key
+  // Optional: overrides the Stream API base URL. Only for tests (a local mock).
+  BUNNY_API_BASE: z.string().optional(),
   // Razorpay
   RAZORPAY_KEY_ID: required,
   RAZORPAY_KEY_SECRET: required,
@@ -46,6 +48,7 @@ function load(): Env {
     BUNNY_LIBRARY_ID: process.env.BUNNY_LIBRARY_ID,
     BUNNY_API_KEY: process.env.BUNNY_API_KEY,
     BUNNY_TOKEN_KEY: process.env.BUNNY_TOKEN_KEY,
+    BUNNY_API_BASE: process.env.BUNNY_API_BASE || undefined,
     RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
     RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
     RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,

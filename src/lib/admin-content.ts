@@ -1,0 +1,208 @@
+import "server-only";
+import { requireAdmin } from "@/lib/admin-auth";
+import { attachmentsLine } from "@/lib/content-utils";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+/**
+ * Reads for the admin content pages (AD2, AD2b, AD2c, AD2d). They use the
+ * service role, so each one calls `requireAdmin()` first. Views and enrolled
+ * counts come from `admin_content_stats()`.
+ */
+
+export type Status = "draft" | "published";
+
+export type VideoRow = {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  topic: string;
+  title: string;
+  durationSeconds: number;
+  status: Status;
+  views: number;
+  updatedAt: string;
+  attachments: string;
+};
+
+export type CourseRow = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  topic: string;
+  thumbnailPath: string | null;
+  status: Status;
+  lessonCount: number;
+  enrolled: number;
+  freePreview: { title: string; durationSeconds: number } | null;
+};
+
+export type ResourceRow = {
+  id: string;
+  title: string;
+  type: string;
+  status: Status;
+  fileName: string;
+  sizeBytes: number;
+  courseTitle: string | null;
+};
+
+export type ContentLibrary = { videos: VideoRow[]; courses: CourseRow[]; resources: ResourceRow[] };
+
+async function loadStats(): Promise<{ views: Map<string, number>; enrolled: Map<string, number> }> {
+  const { data, error } = await createAdminClient().rpc("admin_content_stats");
+  if (error) throw new Error(`Could not load content stats: ${error.message}`);
+  const views = new Map<string, number>();
+  const enrolled = new Map<string, number>();
+  for (const row of data) (row.kind === "lesson" ? views : enrolled).set(row.id, row.total);
+  return { views, enrolled };
+}
+
+/** Everything the library shows, newest first. */
+export async function getContentLibrary(): Promise<ContentLibrary> {
+  await requireAdmin();
+  const db = createAdminClient();
+  const [lessons, courses, resources, stats] = await Promise.all([
+    db
+      .from("lessons")
+      .select("id, course_id, title, duration_seconds, status, updated_at, courses(title, topic)")
+      .order("updated_at", { ascending: false }),
+    db
+      .from("courses")
+      .select("id, slug, title, description, topic, thumbnail_path, status, lessons(title, duration_seconds, is_free_preview)")
+      .order("created_at", { ascending: false }),
+    db
+      .from("resources")
+      .select("id, lesson_id, title, type, status, file_name, size_bytes, courses(title)")
+      .order("created_at", { ascending: false }),
+    loadStats(),
+  ]);
+  if (lessons.error) throw new Error(`Could not load videos: ${lessons.error.message}`);
+  if (courses.error) throw new Error(`Could not load courses: ${courses.error.message}`);
+  if (resources.error) throw new Error(`Could not load resources: ${resources.error.message}`);
+
+  const typesByLesson = new Map<string, string[]>();
+  for (const r of resources.data) {
+    if (r.lesson_id) typesByLesson.set(r.lesson_id, [...(typesByLesson.get(r.lesson_id) ?? []), r.type]);
+  }
+
+  return {
+    videos: lessons.data.map((l) => ({
+      id: l.id,
+      courseId: l.course_id,
+      courseTitle: l.courses?.title ?? "",
+      topic: l.courses?.topic ?? "",
+      title: l.title,
+      durationSeconds: l.duration_seconds,
+      status: l.status as Status,
+      views: stats.views.get(l.id) ?? 0,
+      updatedAt: l.updated_at,
+      attachments: attachmentsLine(typesByLesson.get(l.id) ?? []),
+    })),
+    courses: courses.data.map((c) => {
+      const preview = c.lessons.find((l) => l.is_free_preview);
+      return {
+        id: c.id,
+        slug: c.slug,
+        title: c.title,
+        description: c.description,
+        topic: c.topic,
+        thumbnailPath: c.thumbnail_path,
+        status: c.status as Status,
+        lessonCount: c.lessons.length,
+        enrolled: stats.enrolled.get(c.id) ?? 0,
+        freePreview: preview ? { title: preview.title, durationSeconds: preview.duration_seconds } : null,
+      };
+    }),
+    resources: resources.data.map((r) => ({
+      id: r.id,
+      title: r.title,
+      type: r.type,
+      status: r.status as Status,
+      fileName: r.file_name,
+      sizeBytes: r.size_bytes,
+      courseTitle: r.courses?.title ?? null,
+    })),
+  };
+}
+
+export type CourseOption = { id: string; title: string; lessons: { id: string; title: string }[] };
+
+/** Courses (with their lessons) for the upload forms' pickers. */
+export async function getCourseOptions(): Promise<CourseOption[]> {
+  await requireAdmin();
+  const { data, error } = await createAdminClient()
+    .from("courses")
+    .select("id, title, lessons(id, title, position)")
+    .order("title")
+    .order("position", { referencedTable: "lessons" });
+  if (error) throw new Error(`Could not load courses: ${error.message}`);
+  return data.map((c) => ({
+    id: c.id,
+    title: c.title,
+    lessons: c.lessons.map((l) => ({ id: l.id, title: l.title })),
+  }));
+}
+
+export type AdminLesson = {
+  id: string;
+  position: number;
+  title: string;
+  description: string;
+  status: Status;
+  durationSeconds: number;
+  thumbnailPath: string | null;
+  isFreePreview: boolean;
+  views: number;
+  attachments: string;
+};
+
+export type AdminCourse = CourseRow & { lessons: AdminLesson[] };
+
+/** One course with all its lessons (drafts too) by position, or null. */
+export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
+  await requireAdmin();
+  const db = createAdminClient();
+  const [course, stats] = await Promise.all([
+    db
+      .from("courses")
+      .select(
+        `id, slug, title, description, topic, thumbnail_path, status,
+         lessons(id, position, title, description, status, duration_seconds, thumbnail_path, is_free_preview, resources(type))`,
+      )
+      .eq("id", id)
+      .order("position", { referencedTable: "lessons" })
+      .maybeSingle(),
+    loadStats(),
+  ]);
+  if (course.error) throw new Error(`Could not load course: ${course.error.message}`);
+  if (!course.data) return null;
+  const c = course.data;
+
+  const lessons: AdminLesson[] = c.lessons.map((l) => ({
+    id: l.id,
+    position: l.position,
+    title: l.title,
+    description: l.description,
+    status: l.status as Status,
+    durationSeconds: l.duration_seconds,
+    thumbnailPath: l.thumbnail_path,
+    isFreePreview: l.is_free_preview,
+    views: stats.views.get(l.id) ?? 0,
+    attachments: attachmentsLine(l.resources.map((r) => r.type)),
+  }));
+  const preview = lessons.find((l) => l.isFreePreview);
+  return {
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    description: c.description,
+    topic: c.topic,
+    thumbnailPath: c.thumbnail_path,
+    status: c.status as Status,
+    lessonCount: lessons.length,
+    enrolled: stats.enrolled.get(c.id) ?? 0,
+    freePreview: preview ? { title: preview.title, durationSeconds: preview.durationSeconds } : null,
+    lessons,
+  };
+}

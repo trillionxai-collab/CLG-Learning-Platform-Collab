@@ -7,7 +7,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(121);
+select plan(142);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (as postgres)
@@ -541,6 +541,15 @@ select ok(has_function_privilege('service_role', 'public.admin_recent_activity(i
 select ok(not has_function_privilege('anon', 'public.admin_top_courses(int)', 'execute'), 'anon cannot execute admin_top_courses');
 select ok(not has_function_privilege('authenticated', 'public.admin_top_courses(int)', 'execute'), 'authenticated cannot execute admin_top_courses');
 select ok(has_function_privilege('service_role', 'public.admin_top_courses(int)', 'execute'), 'service_role can execute admin_top_courses');
+select ok(not has_function_privilege('anon', 'public.admin_content_stats()', 'execute'), 'anon cannot execute admin_content_stats');
+select ok(not has_function_privilege('authenticated', 'public.admin_content_stats()', 'execute'), 'authenticated cannot execute admin_content_stats');
+select ok(has_function_privilege('service_role', 'public.admin_content_stats()', 'execute'), 'service_role can execute admin_content_stats');
+select ok(not has_function_privilege('anon', 'public.set_lesson_free_preview(uuid, boolean)', 'execute'), 'anon cannot execute set_lesson_free_preview');
+select ok(not has_function_privilege('authenticated', 'public.set_lesson_free_preview(uuid, boolean)', 'execute'), 'authenticated cannot execute set_lesson_free_preview');
+select ok(has_function_privilege('service_role', 'public.set_lesson_free_preview(uuid, boolean)', 'execute'), 'service_role can execute set_lesson_free_preview');
+select ok(not has_function_privilege('anon', 'public.reorder_lessons(uuid, uuid[])', 'execute'), 'anon cannot execute reorder_lessons');
+select ok(not has_function_privilege('authenticated', 'public.reorder_lessons(uuid, uuid[])', 'execute'), 'authenticated cannot execute reorder_lessons');
+select ok(has_function_privilege('service_role', 'public.reorder_lessons(uuid, uuid[])', 'execute'), 'service_role can execute reorder_lessons');
 
 -- Clear everything the stats read, so the numbers below are exact.
 -- (Rolled back with the rest of the file.)
@@ -650,6 +659,86 @@ select is(
   (select slug from public.admin_top_courses(1)),
   'test-published',
   'admin_top_courses ranks by learners and honours lim'
+);
+
+-- ---------------------------------------------------------------------------
+-- Admin content (AD2): stats, free preview, reorder
+-- ---------------------------------------------------------------------------
+
+-- Views: learners with a lesson_progress row for the lesson (drafts too).
+select is(
+  (select jsonb_object_agg(id, total) from public.admin_content_stats() where kind = 'lesson'
+     and id in ('11111111-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002',
+                '11111111-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000004')),
+  jsonb_build_object(
+    '11111111-0000-0000-0000-000000000001', 3,
+    '11111111-0000-0000-0000-000000000002', 2,
+    '11111111-0000-0000-0000-000000000003', 1,
+    '11111111-0000-0000-0000-000000000004', 0),
+  'admin_content_stats: views are learners with progress per lesson, 0 when none'
+);
+-- Enrolled: same definition as admin_top_courses.learners (progress on a published lesson).
+select is(
+  (select total from public.admin_content_stats() where kind = 'course' and id = 'cccccccc-0000-0000-0000-000000000001'),
+  (select learners from public.admin_top_courses(10) where id = 'cccccccc-0000-0000-0000-000000000001'),
+  'admin_content_stats: enrolled matches admin_top_courses learners'
+);
+select is(
+  (select total from public.admin_content_stats() where kind = 'course' and id = 'cccccccc-0000-0000-0000-000000000002'),
+  0,
+  'admin_content_stats: a draft course with no progress has 0 enrolled'
+);
+
+-- Free preview: turning it on clears the others of the course, in one call.
+select lives_ok(
+  $$ select public.set_lesson_free_preview('11111111-0000-0000-0000-000000000002', true) $$,
+  'set_lesson_free_preview moves the mark without tripping the one-per-course index'
+);
+select is(
+  (select array_agg(id) from public.lessons
+     where course_id = 'cccccccc-0000-0000-0000-000000000001' and is_free_preview),
+  array['11111111-0000-0000-0000-000000000002']::uuid[],
+  'turning free preview on clears it on the other lessons of the course'
+);
+select is(
+  (select is_free_preview from public.lessons where id = '11111111-0000-0000-0000-000000000004'),
+  false,
+  'free preview of another course is untouched'
+);
+select public.set_lesson_free_preview('11111111-0000-0000-0000-000000000002', false);
+select is(
+  (select count(*)::int from public.lessons where course_id = 'cccccccc-0000-0000-0000-000000000001' and is_free_preview),
+  0,
+  'turning free preview off leaves the course with none'
+);
+
+-- Reorder: positions follow the given order; the id list must be exactly the course's lessons.
+select lives_ok(
+  $$ select public.reorder_lessons('cccccccc-0000-0000-0000-000000000001', array[
+       '11111111-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002']::uuid[]) $$,
+  'reorder_lessons accepts the course''s lessons in a new order'
+);
+select is(
+  (select array_agg(id order by position) from public.lessons where course_id = 'cccccccc-0000-0000-0000-000000000001'),
+  array['11111111-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002']::uuid[],
+  'reorder_lessons renumbers positions 1..n in the given order'
+);
+select throws_ok(
+  $$ select public.reorder_lessons('cccccccc-0000-0000-0000-000000000001', array[
+       '11111111-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002']::uuid[]) $$,
+  'P0001', null, 'reorder_lessons rejects a list that misses a lesson'
+);
+select throws_ok(
+  $$ select public.reorder_lessons('cccccccc-0000-0000-0000-000000000001', array[
+       '11111111-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002',
+       '11111111-0000-0000-0000-000000000004']::uuid[]) $$,
+  'P0001', null, 'reorder_lessons rejects a lesson of another course'
+);
+select throws_ok(
+  $$ select public.reorder_lessons('cccccccc-0000-0000-0000-000000000001', array[
+       '11111111-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001',
+       '11111111-0000-0000-0000-000000000002']::uuid[]) $$,
+  'P0001', null, 'reorder_lessons rejects a repeated id'
 );
 
 select * from finish();

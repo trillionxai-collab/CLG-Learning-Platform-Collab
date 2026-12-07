@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import {
+  attachmentsLine,
+  isResourcePath,
+  isThumbnailPath,
+  nextFreeSlug,
+  objectPath,
+  slugify,
+} from "@/lib/content-utils";
+
+describe("slugify", () => {
+  it("lower-cases, drops accents and joins words with dashes", () => {
+    expect(slugify("The Human Reconnection Journey")).toBe("the-human-reconnection-journey");
+    expect(slugify("  Café — Calm & Clarity!  ")).toBe("cafe-calm-clarity");
+  });
+  it("falls back to 'course' when nothing usable is left", () => {
+    expect(slugify("!!!")).toBe("course");
+    expect(slugify("")).toBe("course");
+  });
+  it("caps the length without leaving a trailing dash", () => {
+    const slug = slugify(`${"a".repeat(59)} bbbb`);
+    expect(slug.length).toBeLessThanOrEqual(60);
+    expect(slug.endsWith("-")).toBe(false);
+  });
+});
+
+describe("nextFreeSlug", () => {
+  it("returns the base when it is free", () => {
+    expect(nextFreeSlug("test-course", [])).toBe("test-course");
+    expect(nextFreeSlug("test-course", ["other"])).toBe("test-course");
+  });
+  it("adds -2, -3 ... until free", () => {
+    expect(nextFreeSlug("test-course", ["test-course"])).toBe("test-course-2");
+    expect(nextFreeSlug("test-course", ["test-course", "test-course-2", "test-course-3"])).toBe("test-course-4");
+  });
+});
+
+describe("object paths", () => {
+  const uuid = "123e4567-e89b-12d3-a456-426614174000";
+  it("builds {folder}/{uuid}.{ext} from the file name", () => {
+    expect(objectPath("standalone", "Worksheet.PDF", uuid)).toBe(`standalone/${uuid}.pdf`);
+    expect(objectPath(uuid, "noextension", uuid)).toBe(`${uuid}/${uuid}.bin`);
+  });
+  it("accepts only paths of that shape", () => {
+    expect(isResourcePath(`standalone/${uuid}.pdf`)).toBe(true);
+    expect(isResourcePath(`${uuid}/${uuid}.mp3`)).toBe(true);
+    expect(isThumbnailPath(`standalone/${uuid}.webp`)).toBe(true);
+    expect(isResourcePath("../secret.pdf")).toBe(false);
+    expect(isResourcePath(`other/${uuid}.pdf`)).toBe(false);
+    expect(isResourcePath(`standalone/${uuid}.pdf/../x`)).toBe(false);
+    expect(isResourcePath(`standalone/${uuid}`)).toBe(false);
+  });
+});
+
+describe("attachmentsLine", () => {
+  it("says so when there are none", () => {
+    expect(attachmentsLine([])).toBe("No attachments yet");
+  });
+  it("counts by type, singular and plural", () => {
+    expect(attachmentsLine(["worksheet", "worksheet"])).toBe("Includes 2 PDF worksheets");
+    expect(attachmentsLine(["audio"])).toBe("Includes 1 audio guide");
+    expect(attachmentsLine(["poster", "pdf", "pdf"])).toBe("Includes 2 PDF guides, 1 PDF poster");
+  });
+});
