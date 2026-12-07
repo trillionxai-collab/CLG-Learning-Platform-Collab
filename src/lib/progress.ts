@@ -22,6 +22,13 @@ const MAX_ELAPSED_SECONDS = 30;
  * (0 with no previous row). A player can honestly move at most about real
  * time, so the position may advance by `allowance = 2 * elapsed + 3`; a bigger
  * jump is a skip and does not move `watchedUntil`.
+ *
+ * The +3 slack is granted per report, so on its own a script reporting every
+ * half second could creep ahead at several times real time. A cumulative cap
+ * closes that: `watchedUntil` may never exceed `2 * secondsWatched + 3`, using
+ * the play time after this report. `secondsWatched` only grows by whole
+ * seconds of real elapsed time (rounded down, so tiny gaps add nothing), which
+ * ties total progress to total time spent. `watchedUntil` never goes down.
  */
 export function advanceProgress(
   prev: ProgressState & { updatedAt: Date | null },
@@ -33,14 +40,20 @@ export function advanceProgress(
     : 0;
   const allowance = 2 * elapsed + 3;
 
-  let { watchedUntil, secondsWatched } = prev;
-  if (positionSeconds > watchedUntil && positionSeconds <= watchedUntil + allowance) {
-    watchedUntil = positionSeconds;
-  }
+  let secondsWatched = prev.secondsWatched;
   const moved = positionSeconds - prev.lastPosition;
   if (moved > 0 && moved <= allowance) {
-    // secondsWatched is an integer column; rounding error stays under 1 s per report.
-    secondsWatched += Math.round(elapsed);
+    // secondsWatched is an integer column; rounding down never over-counts.
+    secondsWatched += Math.floor(elapsed);
+  }
+
+  let watchedUntil = prev.watchedUntil;
+  if (
+    positionSeconds > watchedUntil &&
+    positionSeconds <= watchedUntil + allowance &&
+    positionSeconds <= 2 * secondsWatched + 3
+  ) {
+    watchedUntil = positionSeconds;
   }
   return { watchedUntil, lastPosition: positionSeconds, secondsWatched };
 }

@@ -21,7 +21,8 @@ export type RecordProgressResult = {
  *   (`canWatchLesson`: platform access or the free preview);
  * - `advanceProgress` decides how far `watched_until` may move, so skipping
  *   ahead does not count;
- * - `completed_at` is set once, when `isLessonComplete`;
+ * - `completed_at` is set once, when `isLessonComplete`, by a separate
+ *   `update ... where completed_at is null` so it is never overwritten;
  * - once a lesson is complete, `issue_certificate` runs. It is idempotent and
  *   only issues when every published lesson of the course is complete, so
  *   calling it again also repairs a certificate that failed to issue earlier.
@@ -72,9 +73,8 @@ export async function recordProgressFor(
     now,
   );
 
-  const alreadyCompleted = row?.completed_at ?? null;
+  const alreadyCompleted = row?.completed_at != null;
   const justCompleted = !alreadyCompleted && isLessonComplete(next.watchedUntil, lesson.duration_seconds);
-  const completedAt = alreadyCompleted ?? (justCompleted ? now.toISOString() : null);
 
   const { error: saveError } = await db.from("lesson_progress").upsert({
     user_id: viewer.userId,
@@ -82,12 +82,24 @@ export async function recordProgressFor(
     watched_until: next.watchedUntil,
     last_position: next.lastPosition,
     seconds_watched: next.secondsWatched,
-    completed_at: completedAt,
     updated_at: now.toISOString(),
   });
   if (saveError) throw new Error(`Could not save progress: ${saveError.message}`);
 
-  if (!completedAt) return { completed: false };
+  // `completed_at` is not part of the upsert above: a report that read the row
+  // before another one completed it must not write null over it. It is set
+  // separately, and only while still null.
+  if (justCompleted) {
+    const { error: completeError } = await db
+      .from("lesson_progress")
+      .update({ completed_at: now.toISOString() })
+      .eq("user_id", viewer.userId)
+      .eq("lesson_id", lessonId)
+      .is("completed_at", null);
+    if (completeError) throw new Error(`Could not complete lesson: ${completeError.message}`);
+  }
+
+  if (!alreadyCompleted && !justCompleted) return { completed: false };
 
   const { data: credentialId, error: certError } = await db.rpc("issue_certificate", {
     user_id: viewer.userId,

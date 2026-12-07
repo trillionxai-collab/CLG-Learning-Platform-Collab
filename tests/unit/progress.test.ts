@@ -6,11 +6,11 @@ const ago = (seconds: number) => new Date(NOW.getTime() - seconds * 1000);
 
 describe("advanceProgress", () => {
   it("normal play: watchedUntil follows the position and play time is added", () => {
-    const prev = { watchedUntil: 100, lastPosition: 100, secondsWatched: 40, updatedAt: ago(15) };
+    const prev = { watchedUntil: 100, lastPosition: 100, secondsWatched: 100, updatedAt: ago(15) };
     expect(advanceProgress(prev, 115, NOW)).toEqual({
       watchedUntil: 115,
       lastPosition: 115,
-      secondsWatched: 55,
+      secondsWatched: 115,
     });
   });
 
@@ -32,7 +32,7 @@ describe("advanceProgress", () => {
   });
 
   it("long pause: elapsed is capped at 30 s, so the allowance is 63 s", () => {
-    const prev = { watchedUntil: 100, lastPosition: 100, secondsWatched: 0, updatedAt: ago(600) };
+    const prev = { watchedUntil: 100, lastPosition: 100, secondsWatched: 100, updatedAt: ago(600) };
     expect(advanceProgress(prev, 164, NOW).watchedUntil).toBe(100);
     expect(advanceProgress(prev, 163, NOW).watchedUntil).toBe(163);
   });
@@ -44,7 +44,7 @@ describe("advanceProgress", () => {
   });
 
   it("a clock that went backwards counts as no elapsed time", () => {
-    const prev = { watchedUntil: 10, lastPosition: 10, secondsWatched: 0, updatedAt: ago(-20) };
+    const prev = { watchedUntil: 10, lastPosition: 10, secondsWatched: 10, updatedAt: ago(-20) };
     expect(advanceProgress(prev, 14, NOW).watchedUntil).toBe(10);
     expect(advanceProgress(prev, 13, NOW).watchedUntil).toBe(13);
   });
@@ -52,6 +52,55 @@ describe("advanceProgress", () => {
   it("a position that goes backwards adds no play time", () => {
     const prev = { watchedUntil: 100, lastPosition: 100, secondsWatched: 5, updatedAt: ago(10) };
     expect(advanceProgress(prev, 20, NOW).secondsWatched).toBe(5);
+  });
+});
+
+describe("advanceProgress: cumulative cap", () => {
+  /** Feeds reports `gapMs` apart, each `ahead` seconds past watchedUntil. */
+  function rapid(ahead: number, gapMs: number, reports: number) {
+    let state = { watchedUntil: 0, lastPosition: 0, secondsWatched: 0, updatedAt: null as Date | null };
+    let now = NOW.getTime();
+    for (let i = 0; i < reports; i++) {
+      now += gapMs;
+      const next = advanceProgress(state, state.watchedUntil + ahead, new Date(now));
+      state = { ...next, updatedAt: new Date(now) };
+      expect(state.watchedUntil).toBeLessThanOrEqual(2 * state.secondsWatched + 3);
+    }
+    return state;
+  }
+
+  it("rapid reports at watchedUntil+3 cannot creep ahead of real time", () => {
+    const state = rapid(3, 500, 100);
+    expect(state.watchedUntil).toBeLessThanOrEqual(3);
+  });
+
+  it("rapid reports at watchedUntil+4 cannot creep ahead of real time", () => {
+    const state = rapid(4, 500, 100);
+    expect(state.watchedUntil).toBeLessThanOrEqual(3);
+  });
+
+  it("one-second reports advance at most at twice real time", () => {
+    const state = rapid(3, 1000, 100); // 100 s of real time
+    expect(state.watchedUntil).toBeLessThanOrEqual(2 * 100 + 3);
+  });
+
+  it("never lowers an existing watchedUntil", () => {
+    const prev = { watchedUntil: 300, lastPosition: 300, secondsWatched: 0, updatedAt: ago(1) };
+    expect(advanceProgress(prev, 301, NOW).watchedUntil).toBe(300);
+  });
+
+  it("an honest viewer reporting every 15 s still reaches the end", () => {
+    const duration = 312;
+    let state = { watchedUntil: 0, lastPosition: 0, secondsWatched: 0, updatedAt: null as Date | null };
+    let now = NOW.getTime();
+    state = { ...advanceProgress(state, 0, new Date(now)), updatedAt: new Date(now) };
+    for (let position = 15; position < duration + 15; position += 15) {
+      now += 15_000;
+      const next = advanceProgress(state, Math.min(position, duration), new Date(now));
+      state = { ...next, updatedAt: new Date(now) };
+    }
+    expect(state.watchedUntil).toBe(duration);
+    expect(isLessonComplete(state.watchedUntil, duration)).toBe(true);
   });
 });
 
