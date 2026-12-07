@@ -10,7 +10,7 @@ const VIJAYA_ID = "c0000000-0000-0000-0000-000000000001";
 test.describe.configure({ mode: "serial" });
 
 test.beforeEach(async ({ page }, testInfo) => {
-  if (testInfo.title.includes("with access")) return;
+  if (testInfo.title.includes("with access") || testInfo.title.includes("profile is gone")) return;
   await signIn(page, "learner@test.local");
 });
 
@@ -207,5 +207,22 @@ test("a learner with access sees no banner or locks, and Continue", async ({ pag
   } finally {
     await db.from("purchases").delete().eq("user_id", user.id);
     await deleteUsersByEmail([user.email]);
+  }
+});
+
+test("a valid session whose profile is gone is signed out, not looped", async ({ page }) => {
+  const db = adminClient();
+  const user = await createTestUser();
+  try {
+    await signIn(page, user.email);
+    await db.from("profiles").delete().eq("id", user.id);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/auth$/);
+    await expect(page.getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+    // The session cookies are cleared: Discover is guarded again.
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/auth$/);
+  } finally {
+    await db.auth.admin.deleteUser(user.id);
   }
 });

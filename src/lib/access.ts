@@ -18,8 +18,13 @@ const AVATAR_URL_SECONDS = 60 * 60;
 
 /**
  * The signed-in user, once per request. The proxy has already routed
- * signed-out users to /auth; this fails closed if the session or profile is
- * missing anyway.
+ * signed-out users to /auth.
+ *
+ * - A failed profile or access lookup throws, so the error boundary shows a
+ *   retry. It must not redirect to /auth: the proxy sends signed-in users
+ *   from /auth straight back, which would loop.
+ * - A missing profile row (deleted account, token still valid) goes through
+ *   /auth/signout, which clears the session cookies and then lands on /auth.
  *
  * `hasAccess` comes from the `has_platform_access()` database function, not
  * from the JWT, so a purchase shows up immediately.
@@ -36,10 +41,12 @@ export const getViewer = cache(async (): Promise<Viewer> => {
       .from("profiles")
       .select("full_name, email, role, avatar_path")
       .eq("id", userId)
-      .single(),
+      .maybeSingle(),
     supabase.rpc("has_platform_access"),
   ]);
-  if (profile.error || !profile.data || access.error) redirect("/auth");
+  if (profile.error) throw new Error(`Could not load profile: ${profile.error.message}`);
+  if (access.error) throw new Error(`Could not check access: ${access.error.message}`);
+  if (!profile.data) redirect("/auth/signout");
 
   const { full_name, email, role, avatar_path } = profile.data;
   return {
@@ -52,12 +59,21 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   };
 });
 
+const AVATAR_FILE = /^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/;
+
 /**
- * Learners can write any string to `profiles.avatar_path`, so only sign a
- * path inside their own folder.
+ * True only for `{userId}/{name}.{jpg|jpeg|png|webp}` with a plain file name:
+ * no `..`, extra slashes, `%` or backslashes. Learners can write any string
+ * to `profiles.avatar_path`, and the service role signs it, so this is the
+ * check that keeps them inside their own folder.
  */
+export function isOwnAvatarPath(userId: string, path: string | null | undefined): path is string {
+  if (!path || !path.startsWith(`${userId}/`)) return false;
+  return AVATAR_FILE.test(path.slice(userId.length + 1));
+}
+
 async function signAvatar(userId: string, path: string | null): Promise<string | null> {
-  if (!path || !path.startsWith(`${userId}/`)) return null;
+  if (!isOwnAvatarPath(userId, path)) return null;
   const { data } = await createAdminClient()
     .storage.from("avatars")
     .createSignedUrl(path, AVATAR_URL_SECONDS);

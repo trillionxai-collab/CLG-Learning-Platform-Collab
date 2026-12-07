@@ -10,6 +10,7 @@ const USER_ID = "22222222-2222-2222-2222-222222222222";
 
 let avatarPath: string | null;
 let access: { data: boolean | null; error: unknown };
+let profileResult: { data: unknown; error: unknown } | null; // null = a normal profile row
 
 const createSignedUrl = vi.fn(async (path: string) => ({
   data: { signedUrl: `https://signed.example/${path}?token=t` },
@@ -33,10 +34,11 @@ vi.mock("@/lib/supabase/server", () => ({
       const b = {
         select: () => b,
         eq: () => b,
-        single: async () => ({
-          data: { full_name: "Test Learner", email: "l@test.local", role: "learner", avatar_path: avatarPath },
-          error: null,
-        }),
+        maybeSingle: async () =>
+          profileResult ?? {
+            data: { full_name: "Test Learner", email: "l@test.local", role: "learner", avatar_path: avatarPath },
+            error: null,
+          },
       };
       return b;
     },
@@ -46,6 +48,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 beforeEach(() => {
   avatarPath = null;
+  profileResult = null;
   access = { data: false, error: null };
   createSignedUrl.mockClear();
   redirect.mockClear();
@@ -74,9 +77,68 @@ describe("getViewer", () => {
     expect((await getViewer()).hasAccess).toBe(true);
   });
 
-  it("fails closed when the access lookup errors", async () => {
+  it("throws (no redirect, which would loop through the proxy) when the access lookup errors", async () => {
     access = { data: null, error: { message: "boom" } };
     const { getViewer } = await import("@/lib/access");
-    await expect(getViewer()).rejects.toThrow("REDIRECT /auth");
+    await expect(getViewer()).rejects.toThrow("Could not check access: boom");
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("throws when the profile lookup errors", async () => {
+    profileResult = { data: null, error: { message: "db down" } };
+    const { getViewer } = await import("@/lib/access");
+    await expect(getViewer()).rejects.toThrow("Could not load profile: db down");
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("sends a missing profile row through /auth/signout, which clears the session", async () => {
+    profileResult = { data: null, error: null };
+    const { getViewer } = await import("@/lib/access");
+    await expect(getViewer()).rejects.toThrow("REDIRECT /auth/signout");
+  });
+});
+
+describe("isOwnAvatarPath", () => {
+  const OTHER = "11111111-1111-1111-1111-111111111111";
+
+  it("accepts a plain file in the user's own folder", async () => {
+    const { isOwnAvatarPath } = await import("@/lib/access");
+    for (const name of ["me.png", "avatar_1-b.jpg", "x.jpeg", "x.webp"]) {
+      expect(isOwnAvatarPath(USER_ID, `${USER_ID}/${name}`)).toBe(true);
+    }
+  });
+
+  it("rejects traversal, encoding tricks, slashes, other folders and bad extensions", async () => {
+    const { isOwnAvatarPath } = await import("@/lib/access");
+    const bad: (string | null | undefined)[] = [
+      null,
+      undefined,
+      "",
+      `${USER_ID}/../${OTHER}/avatar.png`,
+      `${USER_ID}/%2e%2e/${OTHER}/avatar.png`,
+      `${USER_ID}/..%2f${OTHER}/avatar.png`,
+      `${USER_ID}//avatar.png`,
+      `${USER_ID}/sub/avatar.png`,
+      `${USER_ID}\\..\\avatar.png`,
+      `${USER_ID}/..\\${OTHER}\\avatar.png`,
+      `${USER_ID}/a.png/../../${OTHER}/b.png`,
+      `${OTHER}/avatar.png`,
+      `${USER_ID}`,
+      `${USER_ID}/`,
+      `${USER_ID}/avatar.gif`,
+      `${USER_ID}/avatar.svg`,
+      `${USER_ID}/avatar.png.exe`,
+      `${USER_ID}/.png`,
+      `${USER_ID}/avatar`,
+      ` ${USER_ID}/avatar.png`,
+    ];
+    for (const path of bad) expect(isOwnAvatarPath(USER_ID, path), String(path)).toBe(false);
+  });
+
+  it("getViewer does not sign a traversal path", async () => {
+    avatarPath = `${USER_ID}/../${OTHER}/avatar.png`;
+    const { getViewer } = await import("@/lib/access");
+    expect((await getViewer()).avatarUrl).toBeNull();
+    expect(createSignedUrl).not.toHaveBeenCalled();
   });
 });
