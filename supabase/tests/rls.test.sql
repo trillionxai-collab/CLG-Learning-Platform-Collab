@@ -7,7 +7,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(97);
+select plan(121);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (as postgres)
@@ -527,6 +527,130 @@ select is(
   'admin can see learner avatars'
 );
 reset role;
+
+-- ---------------------------------------------------------------------------
+-- Admin overview functions (service role only)
+-- ---------------------------------------------------------------------------
+
+select ok(not has_function_privilege('anon', 'public.admin_overview_stats()', 'execute'), 'anon cannot execute admin_overview_stats');
+select ok(not has_function_privilege('authenticated', 'public.admin_overview_stats()', 'execute'), 'authenticated cannot execute admin_overview_stats');
+select ok(has_function_privilege('service_role', 'public.admin_overview_stats()', 'execute'), 'service_role can execute admin_overview_stats');
+select ok(not has_function_privilege('anon', 'public.admin_recent_activity(int)', 'execute'), 'anon cannot execute admin_recent_activity');
+select ok(not has_function_privilege('authenticated', 'public.admin_recent_activity(int)', 'execute'), 'authenticated cannot execute admin_recent_activity');
+select ok(has_function_privilege('service_role', 'public.admin_recent_activity(int)', 'execute'), 'service_role can execute admin_recent_activity');
+select ok(not has_function_privilege('anon', 'public.admin_top_courses(int)', 'execute'), 'anon cannot execute admin_top_courses');
+select ok(not has_function_privilege('authenticated', 'public.admin_top_courses(int)', 'execute'), 'authenticated cannot execute admin_top_courses');
+select ok(has_function_privilege('service_role', 'public.admin_top_courses(int)', 'execute'), 'service_role can execute admin_top_courses');
+
+-- Clear everything the stats read, so the numbers below are exact.
+-- (Rolled back with the rest of the file.)
+delete from public.certificates;
+delete from public.lesson_progress;
+delete from public.purchases;
+update public.profiles set created_at = now() - interval '30 days';
+update public.profiles set created_at = now() - interval '1 day' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+update public.profiles set created_at = now() - interval '8 days' where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+
+-- Learner A: P1 done, P2 started, P3 (draft lesson) done -> 1 of 2 published = 50.
+-- Learner B: P1 and P2 done -> 100. Admin T: P1 done -> 50. Mean 66.67 -> 67.
+-- Learner A also has progress only on a draft lesson of course P (P3): ignored.
+insert into public.lesson_progress (user_id, lesson_id, completed_at, updated_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', now() - interval '3 hours', now()),
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002', null, now()),
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000003', now() - interval '4 hours', now()),
+  ('aaaaaaaa-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000001', now() - interval '5 hours', now()),
+  ('aaaaaaaa-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000002', now() - interval '6 hours', now()),
+  ('aaaaaaaa-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000001', now() - interval '7 hours', now());
+
+-- A paid the fee; B was charged twice; T has an unpaid order.
+insert into public.purchases (user_id, razorpay_order_id, razorpay_payment_id, amount_paise, status, paid_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'order_ov_a', 'pay_ov_a', 19900, 'paid', now() - interval '2 hours'),
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'order_ov_b', 'pay_ov_b', 19900, 'duplicate', now() - interval '1 hour');
+insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
+  ('aaaaaaaa-0000-0000-0000-000000000003', 'order_ov_t', 19900);
+
+insert into public.certificates (user_id, course_id, credential_id, name_on_certificate, issued_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-OV', 'Learner B', now() - interval '30 minutes');
+
+select is(
+  (select to_jsonb(s) from public.admin_overview_stats() s),
+  jsonb_build_object(
+    'total_users', (select count(*)::int from public.profiles),
+    'new_this_week', 1,
+    'paid_users', 1,
+    'published_courses', (select count(*)::int from public.courses where status = 'published'),
+    'published_lessons', (select count(*)::int from public.lessons where status = 'published'),
+    'draft_lessons', (select count(*)::int from public.lessons where status = 'draft'),
+    'avg_completion_percent', 67
+  ),
+  'admin_overview_stats: counts, paid users (not duplicates) and rounded mean completion over published lessons'
+);
+
+select is((select count(*)::int from public.admin_recent_activity(100)), 
+  (select count(*)::int from public.profiles) + 2 + 5 + 1,
+  'activity has every signup, paid and duplicate payment (not the unpaid order), completion and certificate');
+select is((select count(*)::int from public.admin_recent_activity(2)), 2, 'activity honours lim');
+select is((select count(*)::int from public.admin_recent_activity(0)), 0, 'activity with lim 0 is empty');
+select is(
+  (select array_agg(kind order by at desc) from public.admin_recent_activity(3)),
+  (select array_agg(kind) from (select kind from public.admin_recent_activity(100) order by at desc, kind limit 3) x),
+  'activity lim returns the newest rows'
+);
+select is(
+  (select text from public.admin_recent_activity(100) where kind = 'duplicate_payment'),
+  'paid twice, refund manually',
+  'duplicate payment is labelled paid twice, refund manually'
+);
+select is(
+  (select actor_name from public.admin_recent_activity(100) where kind = 'duplicate_payment'),
+  'Learner B',
+  'activity uses the profile name'
+);
+select is(
+  (select text from public.admin_recent_activity(100) where kind = 'payment'),
+  'paid the ₹199 platform fee',
+  'payment text carries the rupee amount'
+);
+select is(
+  (select text from public.admin_recent_activity(100) where kind = 'certificate'),
+  'earned the Published certificate',
+  'certificate text names the course'
+);
+select is(
+  (select count(*)::int from public.admin_recent_activity(100) where kind = 'completion' and text = 'completed P3 renamed'),
+  1,
+  'completion text names the lesson'
+);
+
+-- No name: the email local part. Learner.A is mixed case in, lower case stored.
+update public.profiles set full_name = null where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+select is(
+  (select actor_name from public.admin_recent_activity(100) where kind = 'signup' and actor_name = 'learner.a'),
+  'learner.a',
+  'actor_name falls back to the email local part'
+);
+update public.profiles set full_name = '   ' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+select is(
+  (select count(*)::int from public.admin_recent_activity(100) where kind = 'signup' and actor_name = 'learner.a'),
+  1,
+  'a blank name also falls back to the email local part'
+);
+
+select is(
+  (select to_jsonb(t) - 'id' - 'thumbnail_path' from public.admin_top_courses(10) t where slug = 'test-published'),
+  jsonb_build_object('slug', 'test-published', 'title', 'Published', 'lesson_count', 2, 'learners', 3, 'avg_completion_percent', 67),
+  'admin_top_courses: learners with progress and rounded mean completion for a published course'
+);
+select is(
+  (select count(*)::int from public.admin_top_courses(10) where slug = 'test-draft'),
+  0,
+  'admin_top_courses leaves out draft courses'
+);
+select is(
+  (select slug from public.admin_top_courses(1)),
+  'test-published',
+  'admin_top_courses ranks by learners and honours lim'
+);
 
 select * from finish();
 rollback;

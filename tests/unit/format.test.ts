@@ -92,3 +92,24 @@ describe("formatPaymentMethod", () => {
     expect(formatPaymentMethod("")).toBeNull();
   });
 });
+
+describe("timeAgo", () => {
+  const now = new Date("2026-12-07T12:00:00Z");
+  const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+
+  it("counts minutes, hours and days", async () => {
+    const { timeAgo } = await import("@/lib/format");
+    expect(timeAgo(ago(20_000), now)).toBe("just now");
+    expect(timeAgo(ago(60_000), now)).toBe("1 min ago");
+    expect(timeAgo(ago(14 * 60_000), now)).toBe("14 mins ago");
+    expect(timeAgo(ago(60 * 60_000), now)).toBe("1 hour ago");
+    expect(timeAgo(ago(3 * 3_600_000), now)).toBe("3 hours ago");
+    expect(timeAgo(ago(30 * 3_600_000), now)).toBe("Yesterday");
+  });
+
+  it("falls back to the date after two days, and never goes negative", async () => {
+    const { timeAgo } = await import("@/lib/format");
+    expect(timeAgo("2026-12-01T10:00:00Z", now)).toBe("Dec 1, 2026");
+    expect(timeAgo(ago(-5_000), now)).toBe("just now");
+  });
+});

@@ -413,6 +413,39 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_overview_stats: {
+        Args: never
+        Returns: {
+          avg_completion_percent: number
+          draft_lessons: number
+          new_this_week: number
+          paid_users: number
+          published_courses: number
+          published_lessons: number
+          total_users: number
+        }[]
+      }
+      admin_recent_activity: {
+        Args: { lim: number }
+        Returns: {
+          actor_name: string
+          at: string
+          kind: string
+          text: string
+        }[]
+      }
+      admin_top_courses: {
+        Args: { lim: number }
+        Returns: {
+          avg_completion_percent: number
+          id: string
+          learners: number
+          lesson_count: number
+          slug: string
+          thumbnail_path: string
+          title: string
+        }[]
+      }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       format_code: { Args: { n: number; prefix: string }; Returns: string }
       has_platform_access: { Args: never; Returns: boolean }

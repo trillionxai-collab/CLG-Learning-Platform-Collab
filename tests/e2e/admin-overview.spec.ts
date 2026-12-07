@@ -1,0 +1,175 @@
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "../helpers/auth";
+import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
+
+/**
+ * Admin shell, Overview (AD1) and Admin profile (AD7). Seed admin
+ * admin@test.local, learner learner@test.local (password `password123`).
+ * Other spec files create users in parallel, so the Total Users check is
+ * "up by at least 1"; the counters only an admin changes are exact.
+ */
+
+const db = () => adminClient();
+const ADMIN = "admin@test.local";
+
+const cleanup: Array<() => Promise<void>> = [];
+test.afterEach(async () => {
+  for (const fn of cleanup.splice(0).reverse()) await fn();
+});
+
+async function count(table: string, filter?: [string, string]): Promise<number> {
+  let query = db().from(table).select("*", { count: "exact", head: true });
+  if (filter) query = query.eq(filter[0], filter[1]);
+  const { count: n, error } = await query;
+  if (error) throw error;
+  return n ?? 0;
+}
+
+/** The big number in a KPI tile. */
+function tile(page: Page, name: string) {
+  return page.getByRole("group", { name, exact: true });
+}
+
+async function tileNumber(page: Page, name: string): Promise<number> {
+  const text = await tile(page, name).getByTestId("kpi-value").innerText();
+  return Number(text.replace(/[^\d]/g, ""));
+}
+
+test("the overview tiles show the platform counts", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/admin");
+
+  await expect(page.getByRole("heading", { name: "Platform Overview" })).toBeVisible();
+  await expect(page.getByText("Admin", { exact: true }).first()).toBeVisible();
+
+  const publishedCourses = await count("courses", ["status", "published"]);
+  const publishedLessons = await count("lessons", ["status", "published"]);
+  const draftLessons = await count("lessons", ["status", "draft"]);
+
+  await expect(tile(page, "Published Courses").getByTestId("kpi-value")).toHaveText(String(publishedCourses));
+  await expect(tile(page, "Published Courses")).toContainText(
+    `${publishedLessons} ${publishedLessons === 1 ? "lesson" : "lessons"} • ${draftLessons} ${draftLessons === 1 ? "draft" : "drafts"}`,
+  );
+  await expect(tile(page, "Total Users")).toContainText("this week");
+  await expect(tile(page, "Paid Learners")).toBeVisible();
+  await expect(tile(page, "Avg. Completion").getByTestId("kpi-value")).toHaveText(/^\d+%$/);
+
+  // No Phase 2 tile or button, no bell.
+  await expect(page.getByText("Active Affiliates")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Invite Affiliate" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Notifications" })).toHaveCount(0);
+
+  await expect(page.getByRole("link", { name: "Upload Video" })).toHaveAttribute("href", "/admin/content");
+  const rail = page.getByRole("navigation", { name: "Main" });
+  await expect(rail.getByRole("link")).toHaveCount(3);
+  for (const name of ["Overview", "Content", "Users"]) await expect(rail.getByRole("link", { name })).toBeVisible();
+  await expect(rail.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+
+  // Top performing content lists the published seed courses.
+  const top = page.getByRole("region", { name: "Top Performing Content" });
+  await expect(top.getByText("Vijaya Basics")).toBeVisible();
+  await expect(top.getByText("Calm Mind")).toBeVisible();
+  await expect(top.getByText("Reconnect with Nature")).toHaveCount(0);
+});
+
+test("a new learner raises Total Users and shows in the activity feed", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/admin");
+  const before = await tileNumber(page, "Total Users");
+
+  const user = await createTestUser();
+  cleanup.push(() => deleteUsersByEmail([user.email]));
+  const name = `Newcomer ${Date.now()}`;
+  const { error } = await db().from("profiles").update({ full_name: name }).eq("id", user.id);
+  if (error) throw error;
+
+  await page.reload();
+  expect(await tileNumber(page, "Total Users")).toBeGreaterThanOrEqual(before + 1);
+  await expect(page.getByRole("region", { name: "Recent Platform Activity" }).getByText(`${name} signed up`)).toBeVisible();
+});
+
+test("a payment counts as a paid learner and a double charge is flagged", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/admin");
+  const before = await tileNumber(page, "Paid Learners");
+
+  const user = await createTestUser();
+  cleanup.push(async () => {
+    await revokeAccess(user.id);
+    await deleteUsersByEmail([user.email]);
+  });
+  const name = `Payer ${Date.now()}`;
+  await db().from("profiles").update({ full_name: name }).eq("id", user.id);
+  await grantAccess(user.id);
+  const stamp = Date.now();
+  const { error } = await db().from("purchases").insert({
+    user_id: user.id,
+    razorpay_order_id: `order_dup_${stamp}`,
+    razorpay_payment_id: `pay_dup_${stamp}`,
+    amount_paise: 19900,
+    status: "duplicate",
+    paid_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+
+  await page.reload();
+  expect(await tileNumber(page, "Paid Learners")).toBeGreaterThanOrEqual(before + 1);
+  const feed = page.getByRole("region", { name: "Recent Platform Activity" });
+  await expect(feed.getByText(`${name} paid the ₹199 platform fee`)).toBeVisible();
+  await expect(feed.getByText(`${name} paid twice, refund manually`)).toBeVisible();
+});
+
+test("signed-out visitors go to sign-in and learners go home", async ({ page }) => {
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/auth/);
+
+  await signIn(page, "learner@test.local");
+  await page.goto("/admin/profile");
+  await expect(page).toHaveURL("http://localhost:3000/");
+});
+
+test("the layout re-checks the database: a demoted admin with a stale token gets 404", async ({ page }) => {
+  const user = await createTestUser();
+  cleanup.push(() => deleteUsersByEmail([user.email]));
+  await db().from("profiles").update({ role: "admin" }).eq("id", user.id);
+  await signIn(page, user.email);
+  await expect(page).toHaveURL(/\/admin$/);
+
+  // The token still says admin; the database no longer does.
+  await db().from("profiles").update({ role: "learner" }).eq("id", user.id);
+  for (const path of ["/admin", "/admin/profile"]) {
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Platform Overview" })).toHaveCount(0);
+  }
+});
+
+test("the admin profile shows the account, changes the password and signs out", async ({ page }) => {
+  const user = await createTestUser();
+  cleanup.push(() => deleteUsersByEmail([user.email]));
+  await db().from("profiles").update({ role: "admin", full_name: "Asha Admin" }).eq("id", user.id);
+  await signIn(page, user.email);
+
+  await page.getByRole("link", { name: "Admin profile" }).click();
+  await expect(page).toHaveURL(/\/admin\/profile$/);
+  await expect(page.getByRole("heading", { name: "Admin Profile" })).toBeVisible();
+  await expect(page.getByText("Asha Admin")).toBeVisible();
+  await expect(page.getByText(user.email)).toBeVisible();
+  await expect(page.getByText("Super Admin")).toBeVisible();
+  await expect(page.getByText("Admin Notifications")).toHaveCount(0);
+  await expect(page.getByText("Platform Preferences")).toHaveCount(0);
+
+  // Security & Password reuses setNewPassword: it signs out, then the new password works.
+  await page.getByRole("button", { name: "Security & Password" }).click();
+  const dialog = page.getByRole("dialog", { name: "Security & Password" });
+  await dialog.getByLabel("New Password", { exact: true }).fill("a-new-password-1");
+  await dialog.getByLabel("Confirm New Password").fill("a-new-password-1");
+  await dialog.getByRole("button", { name: "Update Password" }).click();
+  await expect(page).toHaveURL(/\/auth/);
+  await signIn(page, user.email, "a-new-password-1");
+  await expect(page).toHaveURL(/\/admin$/);
+
+  await page.goto("/admin/profile");
+  await page.getByRole("button", { name: "Sign Out" }).click();
+  await expect(page).toHaveURL(/\/auth/);
+});
