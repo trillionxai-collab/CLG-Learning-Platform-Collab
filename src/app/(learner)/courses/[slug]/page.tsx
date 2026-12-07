@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { SaveButton } from "@/components/course/SaveButton";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -7,6 +8,7 @@ import { Thumbnail } from "@/components/ui/Thumbnail";
 import { getViewer } from "@/lib/access";
 import { getPublishedCourse, getResumeLessonId } from "@/lib/catalog";
 import { formatClock, formatDuration, lessonCountLabel } from "@/lib/format";
+import { isSaved } from "@/lib/library";
 import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
 
 const INCLUDES = [
@@ -21,9 +23,10 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
   const [viewer, course] = await Promise.all([getViewer(), getPublishedCourse(slug)]);
   if (!course) notFound();
 
-  const resumeLessonId = viewer.hasAccess
-    ? await getResumeLessonId(viewer.userId, course.lessons)
-    : null;
+  const [resumeLessonId, saved] = await Promise.all([
+    viewer.hasAccess ? getResumeLessonId(viewer.userId, course.lessons) : null,
+    isSaved(viewer.userId, { courseId: course.id }),
+  ]);
 
   return (
     <main className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md pb-28 md:px-gutter-lg md:py-gutter-lg lg:grid-cols-12 lg:gap-gutter-xl lg:pb-gutter-lg">
@@ -39,9 +42,12 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
         <Thumbnail path={course.thumbnailPath} alt={course.title} className="rounded-md" />
 
         <div className="flex flex-col gap-gutter-sm">
-          <h1 className="font-headline text-headline-md text-on-surface md:text-headline-lg">
-            {course.title}
-          </h1>
+          <div className="flex items-start justify-between gap-gutter-md">
+            <h1 className="font-headline text-headline-md text-on-surface md:text-headline-lg">
+              {course.title}
+            </h1>
+            <SaveButton courseId={course.id} initialSaved={saved} />
+          </div>
           {course.description && (
             <p className="max-w-prose text-pretty font-body text-body-md text-on-surface-variant">
               {course.description}

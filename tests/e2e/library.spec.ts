@@ -1,0 +1,355 @@
+import { randomUUID } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "../helpers/auth";
+import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess, uniqueEmail } from "../helpers/db";
+import { clearMail, waitForCode } from "../helpers/mail";
+
+/**
+ * My Courses, Saved, Profile and Certificate. Seed data: "Vijaya Basics"
+ * (4 lessons) and "Calm Mind" (4 lessons), both published.
+ */
+
+const db = () => adminClient();
+const VIJAYA_ID = "c0000000-0000-0000-0000-000000000001";
+const CALM_ID = "c0000000-0000-0000-0000-000000000002";
+const MB = 1024 * 1024;
+
+const cleanup: Array<() => Promise<void>> = [];
+test.afterEach(async () => {
+  for (const fn of cleanup.splice(0).reverse()) await fn();
+});
+
+type User = Awaited<ReturnType<typeof createTestUser>>;
+
+/** A signed-in learner (optionally with access); removed after the test. */
+async function learner(page: Page, opts: { access?: boolean } = {}): Promise<User> {
+  const user = await createTestUser();
+  cleanup.push(async () => {
+    const files = (await db().storage.from("avatars").list(user.id)).data ?? [];
+    if (files.length) await db().storage.from("avatars").remove(files.map((f) => `${user.id}/${f.name}`));
+    await revokeAccess(user.id);
+    await deleteUsersByEmail([user.email]);
+  });
+  if (opts.access) await grantAccess(user.id);
+  await signIn(page, user.email);
+  return user;
+}
+
+async function lessonIds(courseId: string): Promise<string[]> {
+  const { data, error } = await db().from("lessons").select("id").eq("course_id", courseId).eq("status", "published").order("position");
+  if (error) throw error;
+  return data.map((l) => l.id);
+}
+
+/** Progress rows: the first `done` lessons of a course complete, the rest untouched. */
+async function seedProgress(userId: string, courseId: string, done: number) {
+  const ids = (await lessonIds(courseId)).slice(0, done);
+  const rows = ids.map((lesson_id) => ({
+    user_id: userId,
+    lesson_id,
+    watched_until: 300,
+    seconds_watched: 600,
+    last_position: 300,
+    completed_at: new Date().toISOString(),
+  }));
+  const { error } = await db().from("lesson_progress").insert(rows);
+  if (error) throw error;
+}
+
+/** A valid PNG of roughly `bytes` size (incompressible noise). */
+function pngOfAboutBytes(bytes: number): Buffer {
+  const side = Math.ceil(Math.sqrt(bytes / 3));
+  const raw = Buffer.alloc(side * (side * 3 + 1));
+  for (let y = 0; y < side; y++) {
+    const row = y * (side * 3 + 1);
+    raw[row] = 0;
+    for (let i = 1; i <= side * 3; i++) raw[row + i] = Math.floor(Math.random() * 256);
+  }
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), body.length + 4);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(side, 0);
+  ihdr.writeUInt32BE(side, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw, { level: 0 })),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test.describe("saved", () => {
+  test("saving a course lists it under Courses; unsaving removes it", async ({ page }) => {
+    await learner(page);
+    await page.goto("/courses/vijaya-basics");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+    await page.goto("/saved");
+    await expect(page.getByRole("link", { name: "All (1)" })).toBeVisible();
+    await page.getByRole("link", { name: "Courses (1)" }).click();
+    await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Lessons (0)" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove Vijaya Basics from saved" }).click();
+    await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toHaveCount(0);
+    await expect(page.getByText("Nothing saved yet")).toBeVisible();
+
+    // The course page agrees.
+    await page.goto("/courses/vijaya-basics");
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+  });
+
+  test("saving a lesson lists it under Lessons", async ({ page }) => {
+    await learner(page);
+    const { data } = await db().from("lessons").select("id").eq("bunny_video_id", "seed-video-1-1").single();
+    await page.goto(`/courses/vijaya-basics/lessons/${data!.id}`);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+    await page.goto("/saved?tab=lessons");
+    await expect(page.getByRole("link", { name: "Lessons (1)" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What is Vijaya?" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Watch Lesson" })).toHaveAttribute(
+      "href",
+      `/courses/vijaya-basics/lessons/${data!.id}`,
+    );
+  });
+});
+
+test.describe("my courses", () => {
+  test("tabs count started, in-progress and completed courses", async ({ page }) => {
+    const user = await learner(page, { access: true });
+    await seedProgress(user.id, VIJAYA_ID, 1); // 1 of 4: in progress
+    await seedProgress(user.id, CALM_ID, 4); // 4 of 4: completed
+    const { error } = await db().rpc("issue_certificate", { user_id: user.id, course_id: CALM_ID });
+    if (error) throw error;
+
+    await page.goto("/my-courses");
+    await expect(page.getByRole("link", { name: "All (2)" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "In Progress (1)" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Completed (1)" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Calm Mind" })).toBeVisible();
+    await expect(page.getByText("1 of 4 lessons completed • 25%")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Continue Lesson 2" })).toBeVisible();
+
+    await page.getByRole("link", { name: "In Progress (1)" }).click();
+    await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Calm Mind" })).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Completed (1)" }).click();
+    await expect(page.getByRole("heading", { name: "Calm Mind" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toHaveCount(0);
+    await page.getByRole("link", { name: "View Certificate" }).click();
+    await expect(page).toHaveURL(/\/certificates\/CL-CERT-/);
+    await expect(page.getByRole("heading", { name: "Calm Mind" })).toBeVisible();
+  });
+
+  test("a learner with no progress sees an empty state", async ({ page }) => {
+    await learner(page);
+    await page.goto("/my-courses");
+    await expect(page.getByRole("link", { name: "All (0)" })).toBeVisible();
+    await expect(page.getByText("You haven't started a course yet")).toBeVisible();
+  });
+});
+
+test.describe("profile", () => {
+  test("editing the name updates the header initial and the profile name", async ({ page }) => {
+    await learner(page);
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
+    await dialog.getByLabel("Full Name").fill("Zed Tester");
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(page.getByRole("heading", { name: "Zed Tester", level: 1 })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Profile", exact: true })).toHaveText("Z");
+  });
+
+  test("a 100 KB png avatar shows in the header; a 3 MB file is rejected", async ({ page }) => {
+    await learner(page);
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
+
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: "big.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(3 * MB, 1),
+    });
+    await expect(dialog.getByText("Image must be 2 MB or smaller")).toBeVisible();
+
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: "me.png",
+      mimeType: "image/png",
+      buffer: pngOfAboutBytes(100 * 1024),
+    });
+    await expect(dialog.getByText("Image must be 2 MB or smaller")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(page.getByRole("link", { name: "Profile", exact: true }).locator("img")).toBeVisible();
+    // The old picture is replaced when the next one is saved.
+  });
+
+  test("changing email takes the codes from both addresses", async ({ page }) => {
+    const user = await learner(page);
+    // Not a superstring of the old address: the mail catcher matches recipients by substring.
+    const newEmail = uniqueEmail("changed");
+    cleanup.push(() => deleteUsersByEmail([newEmail]));
+    await clearMail(user.email);
+    await clearMail(newEmail);
+
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
+    await dialog.getByLabel("Email").fill(newEmail);
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+
+    await expect(dialog.getByRole("heading", { name: "Confirm your new email" })).toBeVisible();
+    const oldCode = await waitForCode(user.email, 0);
+    const newCode = await waitForCode(newEmail, 0);
+    await dialog.getByLabel(`Code sent to ${user.email}`).fill(oldCode);
+    await dialog.getByLabel(`Code sent to ${newEmail}`).fill(newCode);
+    await dialog.getByRole("button", { name: "Confirm Email" }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(page.getByText(newEmail, { exact: true })).toBeVisible();
+    const { data } = await db().from("profiles").select("email").eq("id", user.id).single();
+    expect(data?.email).toBe(newEmail);
+
+    await page.context().clearCookies();
+    await signIn(page, newEmail, user.password);
+    await expect(page).not.toHaveURL(/\/auth/);
+  });
+
+  test("a wrong email code is rejected and the dialog stays open", async ({ page }) => {
+    const user = await learner(page);
+    // Not a superstring of the old address: the mail catcher matches recipients by substring.
+    const newEmail = uniqueEmail("changed");
+    cleanup.push(() => deleteUsersByEmail([newEmail]));
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
+    await dialog.getByLabel("Email").fill(newEmail);
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await dialog.getByLabel(`Code sent to ${user.email}`).fill("000000");
+    await dialog.getByLabel(`Code sent to ${newEmail}`).fill("000000");
+    await dialog.getByRole("button", { name: "Confirm Email" }).click();
+    await expect(dialog.getByText("That code is wrong or has expired.")).toBeVisible();
+  });
+
+  test("the reminder toggle persists after reload", async ({ page }) => {
+    await learner(page);
+    await page.goto("/profile");
+    const toggle = page.getByRole("switch", { name: "Lesson Reminders" });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await page.reload();
+    await expect(page.getByRole("switch", { name: "Lesson Reminders" })).not.toBeChecked();
+  });
+
+  test("stats, purchase history and the receipt", async ({ page }) => {
+    const user = await learner(page);
+    await seedProgress(user.id, VIJAYA_ID, 2);
+    const stamp = randomUUID();
+    const { error } = await db().from("purchases").insert({
+      user_id: user.id,
+      razorpay_order_id: `order_${stamp}`,
+      razorpay_payment_id: `pay_${stamp}`,
+      amount_paise: 19900,
+      status: "paid",
+      receipt_no: `CL-2026-E${Math.floor(Math.random() * 1e6)}`,
+      method: null,
+      paid_at: "2026-11-27T10:00:00Z",
+    });
+    if (error) throw error;
+
+    await page.goto("/profile");
+    await expect(page.getByText("Courses", { exact: true }).locator("..")).toContainText("1");
+    await expect(page.getByText("Learned", { exact: true }).locator("..")).toContainText("0.3h");
+    const row = page.getByRole("button", { name: /Cannalogic All-Access Pass/ });
+    await expect(row).toContainText("Single platform fee • Nov 27, 2026 • CL-2026-E");
+    await expect(row).toContainText("₹199");
+    await expect(row).not.toContainText("null");
+
+    await row.click();
+    const receipt = page.getByRole("dialog", { name: "Order Receipt" });
+    await expect(receipt).toContainText("Nov 27, 2026");
+    await expect(receipt).toContainText("₹199");
+    await expect(receipt).not.toContainText("Course");
+    await expect(receipt).not.toContainText("null");
+  });
+
+  test("Sign Out ends the session", async ({ page }) => {
+    await learner(page);
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Sign Out" }).click();
+    await expect(page).toHaveURL(/\/auth/);
+  });
+});
+
+test.describe("certificate", () => {
+  async function certificateFor(user: User): Promise<string> {
+    const credentialId = `CL-CERT-2026-T${Math.floor(Math.random() * 1e8)}`;
+    const { error } = await db().from("certificates").insert({
+      user_id: user.id,
+      course_id: CALM_ID,
+      credential_id: credentialId,
+      name_on_certificate: "Anjali Sharma",
+    });
+    if (error) throw error;
+    return credentialId;
+  }
+
+  test("only the owner can open a certificate", async ({ page, browser }) => {
+    const owner = await learner(page);
+    const credentialId = await certificateFor(owner);
+
+    await page.goto(`/certificates/${credentialId}`);
+    await expect(page.getByRole("heading", { name: "Anjali Sharma" })).toBeVisible();
+    await expect(page.getByText("CERTIFICATE OF COMPLETION")).toBeVisible();
+    await expect(page.getByText(credentialId)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save Certificate" })).toBeVisible();
+
+    const other = await browser.newPage();
+    await learner(other);
+    const response = await other.goto(`/certificates/${credentialId}`);
+    expect(response?.status()).toBe(404);
+    const missing = await other.goto("/certificates/CL-CERT-0000-000000");
+    expect(missing?.status()).toBe(404);
+    await other.close();
+  });
+
+  test("Share Certificate copies the page URL", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const owner = await learner(page);
+    const credentialId = await certificateFor(owner);
+    await page.goto(`/certificates/${credentialId}`);
+    await page.getByRole("button", { name: "Share Certificate" }).click();
+    await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
+  });
+});

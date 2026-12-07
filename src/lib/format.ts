@@ -31,3 +31,55 @@ export function formatBytes(bytes: number): string {
   }
   return `${value >= 10 ? Math.round(value) : Number(value.toFixed(1))} ${units[unit]}`;
 }
+
+/** Total play time for the profile "Learned" stat: "0.5h" under 10 hours, "12h" above. */
+export function formatLearned(seconds: number): string {
+  const hours = Math.max(0, seconds) / 3600;
+  return hours < 10 ? `${Math.round(hours * 10) / 10}h` : `${Math.round(hours)}h`;
+}
+
+const INDIA = "Asia/Kolkata";
+
+/** "Nov 27, 2026", in Indian time. */
+export function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: INDIA,
+  }).format(new Date(iso));
+}
+
+/** "Nov 2026", in Indian time. */
+export function formatMonthYear(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: INDIA }).format(
+    new Date(iso),
+  );
+}
+
+/** "UPI", "Card", "Net Banking"; other Razorpay methods are capitalised. Null when unknown. */
+export function formatPaymentMethod(method: string | null): string | null {
+  if (!method) return null;
+  const known: Record<string, string> = { upi: "UPI", card: "Card", netbanking: "Net Banking" };
+  return known[method] ?? method.charAt(0).toUpperCase() + method.slice(1);
+}
+
+/**
+ * Purchase history subtitle. The method is null when the browser confirmed
+ * the payment before the webhook, and the receipt is null on rows created
+ * outside checkout, so each part is left out when missing.
+ */
+export function purchaseLine(purchase: {
+  date: string;
+  method: string | null;
+  receiptNo: string | null;
+}): string {
+  return [
+    "Single platform fee",
+    formatDate(purchase.date),
+    formatPaymentMethod(purchase.method),
+    purchase.receiptNo,
+  ]
+    .filter(Boolean)
+    .join(" • ");
+}

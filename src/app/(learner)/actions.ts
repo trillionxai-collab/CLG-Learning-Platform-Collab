@@ -1,10 +1,14 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getUserAccess } from "@/lib/access";
+import { z } from "zod";
+import type { ActionResult } from "@/app/(auth)/actions";
+import { getUserAccess, isOwnAvatarPath } from "@/lib/access";
 import { createOrder, markPurchasePaid, verifyCheckoutSignature } from "@/lib/razorpay";
 import { recordProgressFor, type RecordProgressResult } from "@/lib/progress-store";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createServerClient } from "@/lib/supabase/server";
 
 const RESOURCE_URL_SECONDS = 5 * 60;
 
@@ -86,4 +90,205 @@ export async function confirmCheckout(input: { orderId: string; paymentId: strin
   }
   await markPurchasePaid(purchase.razorpay_order_id, paymentId, null);
   redirect("/checkout/success");
+}
+
+// ---------------------------------------------------------------------------
+// Saved, profile
+// ---------------------------------------------------------------------------
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_NAME_LENGTH = 100;
+const EMAIL_CODE = /^\d{6}$/;
+
+const MSG = {
+  nameRequired: "Enter your full name.",
+  nameTooLong: `Name must be ${MAX_NAME_LENGTH} characters or fewer.`,
+  invalidEmail: "Enter a valid email address.",
+  sameEmail: "That is already your email address.",
+  emailTaken: "This email is already registered.",
+  badCode: "That code is wrong or has expired.",
+  rateLimited: "Too many attempts. Please wait a minute and try again.",
+  invalidAvatar: "That photo could not be used. Please try another.",
+  generic: "Something went wrong. Please try again.",
+} as const;
+
+const fail = (error: string) => ({ ok: false as const, error });
+
+/** The learner's whole profile surface (header initial and photo, name, email) re-renders. */
+const refreshProfile = () => revalidatePath("/", "layout");
+
+/**
+ * Saves or unsaves a course or a lesson (exactly one id). The user comes from
+ * the session and the write goes through RLS, so a learner can only touch
+ * their own rows. Only published courses and lessons can be saved.
+ */
+export async function toggleSaved(input: {
+  courseId?: string;
+  lessonId?: string;
+}): Promise<{ saved: boolean }> {
+  const { userId } = await getUserAccess();
+  const { courseId, lessonId } = input;
+  const id = courseId ?? lessonId;
+  if (!!courseId === !!lessonId || typeof id !== "string" || !UUID.test(id)) {
+    throw new Error("Choose one course or lesson to save");
+  }
+  const column = courseId ? "course_id" : "lesson_id";
+
+  const supabase = await createServerClient();
+  const existing = await supabase
+    .from("saved_items")
+    .select("id")
+    .eq("user_id", userId)
+    .eq(column, id)
+    .maybeSingle();
+  if (existing.error) throw new Error(`Could not load saved item: ${existing.error.message}`);
+
+  if (existing.data) {
+    const { error } = await supabase.from("saved_items").delete().eq("id", existing.data.id);
+    if (error) throw new Error(`Could not remove saved item: ${error.message}`);
+    revalidatePath("/saved");
+    return { saved: false };
+  }
+
+  const target = await (courseId
+    ? supabase.from("courses").select("id").eq("id", id).eq("status", "published").maybeSingle()
+    : supabase.from("lessons").select("id").eq("id", id).eq("status", "published").maybeSingle());
+  if (target.error) throw new Error(`Could not check item: ${target.error.message}`);
+  if (!target.data) throw new Error("Item not found");
+
+  const { error } = await supabase
+    .from("saved_items")
+    .insert(courseId ? { user_id: userId, course_id: id } : { user_id: userId, lesson_id: id });
+  // A second tab saved it first: it is saved either way.
+  if (error && error.code !== "23505") throw new Error(`Could not save item: ${error.message}`);
+  revalidatePath("/saved");
+  return { saved: true };
+}
+
+/** Changes the display name. Column-level grants allow only name, avatar and reminders. */
+export async function updateProfile(input: { fullName: string }): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const fullName = typeof input.fullName === "string" ? input.fullName.trim() : "";
+  if (!fullName) return fail(MSG.nameRequired);
+  if (fullName.length > MAX_NAME_LENGTH) return fail(MSG.nameTooLong);
+
+  const { error } = await (await createServerClient())
+    .from("profiles")
+    .update({ full_name: fullName })
+    .eq("id", userId);
+  if (error) return fail(MSG.generic);
+  refreshProfile();
+  return { ok: true };
+}
+
+/** Turns lesson reminder emails on or off. */
+export async function setLessonReminders(on: boolean): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  if (typeof on !== "boolean") return fail(MSG.generic);
+
+  const { error } = await (await createServerClient())
+    .from("profiles")
+    .update({ lesson_reminders: on })
+    .eq("id", userId);
+  if (error) return fail(MSG.generic);
+  revalidatePath("/profile");
+  return { ok: true };
+}
+
+/**
+ * Saves a photo the browser has already uploaded to `avatars/{uid}/{file}`.
+ * The path must be one of the learner's own files (`isOwnAvatarPath`, which
+ * the service role later signs) and the object must exist. The previous file
+ * is deleted afterwards, if it too is one of the learner's own.
+ */
+export async function setAvatar(input: { path: string }): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const path = input.path;
+  if (!isOwnAvatarPath(userId, path)) return fail(MSG.invalidAvatar);
+
+  const files = createAdminClient().storage.from("avatars");
+  const exists = await files.exists(path);
+  if (exists.error || !exists.data) return fail(MSG.invalidAvatar);
+
+  const supabase = await createServerClient();
+  const previous = await supabase.from("profiles").select("avatar_path").eq("id", userId).maybeSingle();
+  if (previous.error) return fail(MSG.generic);
+
+  const { error } = await supabase.from("profiles").update({ avatar_path: path }).eq("id", userId);
+  if (error) return fail(MSG.generic);
+
+  const old = previous.data?.avatar_path;
+  if (old && old !== path && isOwnAvatarPath(userId, old)) {
+    // Best effort: a leftover file is harmless, a failed save is not.
+    await files.remove([old]);
+  }
+  refreshProfile();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Email change
+// ---------------------------------------------------------------------------
+
+/**
+ * Starts an email change: Supabase emails a code to the new address and, with
+ * "secure email change", to the current one too. Checked locally: the code
+ * for either address finishes the change on its own (see `verifyEmailChange`).
+ */
+export async function startEmailChange(input: { newEmail: string }): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const newEmail = typeof input.newEmail === "string" ? input.newEmail.trim().toLowerCase() : "";
+  if (!z.email().safeParse(newEmail).success) return fail(MSG.invalidEmail);
+
+  const supabase = await createServerClient();
+  const { data } = await supabase.auth.getClaims();
+  if (data?.claims?.email?.toLowerCase() === newEmail) return fail(MSG.sameEmail);
+
+  // Fail closed: a failed lookup must not look like "address is free".
+  const taken = await createAdminClient().from("profiles").select("id").eq("email", newEmail).maybeSingle();
+  if (taken.error) return fail(MSG.generic);
+  if (taken.data && taken.data.id !== userId) return fail(MSG.emailTaken);
+
+  const { error } = await supabase.auth.updateUser({ email: newEmail });
+  if (error) {
+    if (error.code === "email_exists") return fail(MSG.emailTaken);
+    if (error.code?.startsWith("over_") || error.status === 429) return fail(MSG.rateLimited);
+    return fail(MSG.generic);
+  }
+  return { ok: true };
+}
+
+/**
+ * Checks one emailed code (`verifyOtp`, type `email_change`). `email` is the
+ * address the code was sent to, and must be the signed-in user's current or
+ * pending address. `complete` is true once the change has gone through:
+ * with secure email change that needs both codes in production, but the local
+ * stack finishes after the first code, so the caller stops as soon as
+ * `complete` is true. The trigger copies the new address to `profiles.email`.
+ */
+export async function verifyEmailChange(input: {
+  email: string;
+  token: string;
+}): Promise<{ ok: true; complete: boolean } | { ok: false; error: string }> {
+  await getUserAccess();
+  const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  const token = typeof input.token === "string" ? input.token.trim() : "";
+  if (!EMAIL_CODE.test(token)) return fail(MSG.badCode);
+
+  const supabase = await createServerClient();
+  const { data: current, error: userError } = await supabase.auth.getUser();
+  if (userError || !current.user) return fail(MSG.generic);
+  const allowed = [current.user.email, current.user.new_email].filter(Boolean).map((e) => e!.toLowerCase());
+  if (!allowed.includes(email)) return fail(MSG.badCode);
+
+  const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "email_change" });
+  if (error || !data.user) {
+    if (error?.code?.startsWith("over_") || error?.status === 429) {
+      return fail(MSG.rateLimited);
+    }
+    return fail(MSG.badCode);
+  }
+  const complete = !data.user.new_email;
+  if (complete) refreshProfile();
+  return { ok: true, complete };
 }

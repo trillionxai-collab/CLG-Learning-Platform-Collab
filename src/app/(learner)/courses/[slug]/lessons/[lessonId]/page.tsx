@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BunnyPlayer } from "@/components/course/BunnyPlayer";
 import { LessonRow, type LessonRowState } from "@/components/course/LessonRow";
 import { ResourceRow } from "@/components/course/ResourceRow";
+import { SaveButton } from "@/components/course/SaveButton";
 import { ShareButton } from "@/components/course/ShareButton";
 import { UnlockModalProvider } from "@/components/course/UnlockModal";
 import { WatchTabs } from "@/components/course/WatchTabs";
@@ -19,6 +20,7 @@ import {
   type LessonItem,
 } from "@/lib/catalog";
 import { formatBytes, lessonCountLabel } from "@/lib/format";
+import { isSaved } from "@/lib/library";
 import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
 import { courseProgress } from "@/lib/progress";
 
@@ -41,7 +43,7 @@ export default async function WatchLessonPage({
   // The playlist only holds published lessons of a published course.
   const canWatch = canWatchLesson(viewer, { status: "published", is_free_preview: lesson.isFreePreview });
 
-  const [progress, resources, embedUrl] = await Promise.all([
+  const [progress, resources, embedUrl, saved] = await Promise.all([
     getLessonProgress(
       viewer.userId,
       course.lessons.map((l) => l.id),
@@ -50,6 +52,7 @@ export default async function WatchLessonPage({
     // Locked lessons never reach the signing code, so no embed URL (and no
     // video id) exists anywhere in the response.
     canWatch ? getLessonVideoId(lesson.id).then((videoId) => signEmbedUrl(videoId)) : null,
+    isSaved(viewer.userId, { lessonId: lesson.id }),
   ]);
 
   const completedIds = progress.filter((p) => p.completed).map((p) => p.lessonId);
@@ -110,7 +113,10 @@ export default async function WatchLessonPage({
                   </span>
                 </span>
               </Link>
-              <ShareButton />
+              <div className="flex items-center gap-gutter-sm">
+                <SaveButton lessonId={lesson.id} initialSaved={saved} />
+                <ShareButton />
+              </div>
             </div>
           </div>
 

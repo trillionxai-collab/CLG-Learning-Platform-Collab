@@ -41,3 +41,54 @@ describe("formatBytes", () => {
     expect(formatBytes(1024 ** 3)).toBe("1 GB");
   });
 });
+
+describe("formatLearned", () => {
+  it("shows hours, with one decimal under 10 hours", async () => {
+    const { formatLearned } = await import("@/lib/format");
+    expect(formatLearned(0)).toBe("0h");
+    expect(formatLearned(1800)).toBe("0.5h");
+    expect(formatLearned(3600)).toBe("1h");
+    expect(formatLearned(5400)).toBe("1.5h");
+    expect(formatLearned(12 * 3600 + 1000)).toBe("12h");
+  });
+});
+
+describe("dates", () => {
+  it("formats in Indian time as 'Nov 27, 2026' and 'Nov 2026'", async () => {
+    const { formatDate, formatMonthYear } = await import("@/lib/format");
+    // 20:00 UTC on Nov 30 is already Dec 1 in India.
+    expect(formatDate("2026-11-27T10:00:00Z")).toBe("Nov 27, 2026");
+    expect(formatMonthYear("2026-11-30T20:00:00Z")).toBe("Dec 2026");
+  });
+});
+
+describe("purchaseLine", () => {
+  it("joins the known parts with bullets", async () => {
+    const { purchaseLine } = await import("@/lib/format");
+    expect(
+      purchaseLine({ date: "2026-11-27T10:00:00Z", method: "upi", receiptNo: "CL-2026-000001" }),
+    ).toBe("Single platform fee • Nov 27, 2026 • UPI • CL-2026-000001");
+  });
+
+  it("leaves out a missing method or receipt without a stray bullet", async () => {
+    const { purchaseLine } = await import("@/lib/format");
+    const line = purchaseLine({ date: "2026-11-27T10:00:00Z", method: null, receiptNo: "CL-2026-000001" });
+    expect(line).toBe("Single platform fee • Nov 27, 2026 • CL-2026-000001");
+    expect(line).not.toMatch(/null|• •/);
+    expect(purchaseLine({ date: "2026-11-27T10:00:00Z", method: null, receiptNo: null })).toBe(
+      "Single platform fee • Nov 27, 2026",
+    );
+  });
+});
+
+describe("formatPaymentMethod", () => {
+  it("names the common Razorpay methods and tidies others", async () => {
+    const { formatPaymentMethod } = await import("@/lib/format");
+    expect(formatPaymentMethod("upi")).toBe("UPI");
+    expect(formatPaymentMethod("card")).toBe("Card");
+    expect(formatPaymentMethod("netbanking")).toBe("Net Banking");
+    expect(formatPaymentMethod("emi")).toBe("Emi");
+    expect(formatPaymentMethod(null)).toBeNull();
+    expect(formatPaymentMethod("")).toBeNull();
+  });
+});

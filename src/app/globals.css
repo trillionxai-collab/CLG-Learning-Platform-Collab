@@ -146,3 +146,20 @@ body {
   font-feature-settings: "liga";
   -webkit-font-smoothing: antialiased;
 }
+
+/* Certificate page: "Save Certificate" prints only the certificate frame. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+}

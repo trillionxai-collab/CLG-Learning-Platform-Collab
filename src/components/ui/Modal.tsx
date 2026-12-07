@@ -1,0 +1,61 @@
+"use client";
+
+import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Icon } from "@/components/ui/Icon";
+
+/**
+ * Dialog on the native `<dialog>` (focus trap, Escape, backdrop). The
+ * children mount only while open, so a form inside starts fresh each time.
+ */
+export function Modal({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="m-auto w-full max-w-md rounded-md border border-outline-variant bg-surface p-0 text-on-surface shadow-lg backdrop:bg-on-surface/50"
+    >
+      {open && (
+        <div className="flex flex-col gap-gutter-md p-gutter-lg">
+          <div className="flex items-center justify-between">
+            <h2 id={titleId} className="font-headline text-headline-sm text-on-surface">
+              {title}
+            </h2>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container"
+            >
+              <Icon name="close" className="text-title-md" />
+            </button>
+          </div>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}
