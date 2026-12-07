@@ -7,7 +7,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(142);
+select plan(166);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (as postgres)
@@ -740,6 +740,119 @@ select throws_ok(
        '11111111-0000-0000-0000-000000000002']::uuid[]) $$,
   'P0001', null, 'reorder_lessons rejects a repeated id'
 );
+
+-- ---------------------------------------------------------------------------
+-- Admin users (AD3): admin_list_users
+-- ---------------------------------------------------------------------------
+
+select ok(not has_function_privilege('anon', 'public.admin_list_users(text, text, int, int)', 'execute'), 'anon cannot execute admin_list_users');
+select ok(not has_function_privilege('authenticated', 'public.admin_list_users(text, text, int, int)', 'execute'), 'authenticated cannot execute admin_list_users');
+select ok(has_function_privilege('service_role', 'public.admin_list_users(text, text, int, int)', 'execute'), 'service_role can execute admin_list_users');
+
+-- Fixtures. U1 paid, U2 free, U3 free with a duplicate charge only. Emails
+-- share "@list.test"; U2's name has a literal % and _ for the escape checks.
+insert into auth.users (id, instance_id, aud, role, email, last_sign_in_at) values
+  ('bbbbbbbb-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'u1@list.test', '2026-12-01 10:00:00+00'),
+  ('bbbbbbbb-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'u2@list.test', null),
+  ('bbbbbbbb-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'u3@list.test', null);
+update public.profiles set full_name = 'Una One', phone = '+919111111101', created_at = now() - interval '3 days' where id = 'bbbbbbbb-0000-0000-0000-000000000001';
+update public.profiles set full_name = '100% done_ok', created_at = now() - interval '2 days' where id = 'bbbbbbbb-0000-0000-0000-000000000002';
+update public.profiles set full_name = 'Uma Three', phone = '+919111111103', created_at = now() - interval '1 day' where id = 'bbbbbbbb-0000-0000-0000-000000000003';
+
+-- Course Q: three published lessons. Course D (draft) already has D1.
+insert into public.courses (id, slug, title, topic, status) values
+  ('cccccccc-0000-0000-0000-0000000000f1', 'test-list-q', 'Course Q', 'Test', 'published');
+insert into public.lessons (id, course_id, position, title, bunny_video_id, status) values
+  ('11111111-0000-0000-0000-0000000000a1', 'cccccccc-0000-0000-0000-0000000000f1', 1, 'Q1', 'test-q1', 'published'),
+  ('11111111-0000-0000-0000-0000000000a2', 'cccccccc-0000-0000-0000-0000000000f1', 2, 'Q2', 'test-q2', 'published'),
+  ('11111111-0000-0000-0000-0000000000a3', 'cccccccc-0000-0000-0000-0000000000f1', 3, 'Q3', 'test-q3', 'published');
+
+-- U1: P1 done two hours ago, Q1 done an hour ago (the latest), and a newer
+-- row on the draft course's lesson D1 (ignored). U3: progress on P3, a draft lesson (ignored).
+insert into public.lesson_progress (user_id, lesson_id, completed_at, updated_at) values
+  ('bbbbbbbb-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', now() - interval '2 hours', now() - interval '2 hours'),
+  ('bbbbbbbb-0000-0000-0000-000000000001', '11111111-0000-0000-0000-0000000000a1', now() - interval '1 hour', now() - interval '1 hour'),
+  ('bbbbbbbb-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000004', now(), now()),
+  ('bbbbbbbb-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000003', now(), now());
+
+insert into public.purchases (user_id, razorpay_order_id, razorpay_payment_id, amount_paise, status, paid_at) values
+  ('bbbbbbbb-0000-0000-0000-000000000001', 'order_list_1', 'pay_list_1', 19900, 'paid', now()),
+  ('bbbbbbbb-0000-0000-0000-000000000003', 'order_list_3', 'pay_list_3', 19900, 'duplicate', now());
+insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
+  ('bbbbbbbb-0000-0000-0000-000000000002', 'order_list_2', 19900);
+
+select is(
+  (select jsonb_agg(to_jsonb(r) - 'id' - 'last_sign_in_at' order by r.email) from public.admin_list_users('@list.test', 'all', 25, 0) r),
+  jsonb_build_array(
+    jsonb_build_object('full_name', 'Una One', 'email', 'u1@list.test', 'phone', '+919111111101',
+      'latest_course_title', 'Course Q', 'latest_course_percent', 33,
+      'has_access', true, 'has_duplicate', false, 'total', 3),
+    jsonb_build_object('full_name', '100% done_ok', 'email', 'u2@list.test', 'phone', null,
+      'latest_course_title', null, 'latest_course_percent', null,
+      'has_access', false, 'has_duplicate', false, 'total', 3),
+    jsonb_build_object('full_name', 'Uma Three', 'email', 'u3@list.test', 'phone', '+919111111103',
+      'latest_course_title', null, 'latest_course_percent', null,
+      'has_access', false, 'has_duplicate', true, 'total', 3)
+  ),
+  'admin_list_users: latest published course with floor percent (drafts ignored), access (an unpaid order is not access) and the duplicate flag'
+);
+select is(
+  (select to_char(last_sign_in_at at time zone 'utc', 'YYYY-MM-DD HH24:MI') from public.admin_list_users('u1@list.test', 'all', 25, 0)),
+  '2026-12-01 10:00',
+  'admin_list_users returns auth.users.last_sign_in_at'
+);
+select is(
+  (select last_sign_in_at from public.admin_list_users('u2@list.test', 'all', 25, 0)),
+  null::timestamptz,
+  'admin_list_users: never signed in is null'
+);
+
+-- Search: name, email, phone (ilike), newest sign-up first.
+select is((select count(*)::int from public.admin_list_users('UNA ONE', 'all', 25, 0)), 1, 'search matches the name, ignoring case');
+select is((select count(*)::int from public.admin_list_users('+919111111103', 'all', 25, 0)), 1, 'search matches the phone');
+select is((select count(*)::int from public.admin_list_users('91111111', 'all', 25, 0)), 2, 'search matches part of a phone');
+select is(
+  (select array_agg(email order by created_at desc) from public.admin_list_users('@list.test', 'all', 25, 0) r
+     join public.profiles p using (id, email)),
+  array['u3@list.test', 'u2@list.test', 'u1@list.test'],
+  'admin_list_users orders newest sign-ups first'
+);
+select is((select count(*)::int from public.admin_list_users('', 'all', 25, 0)), (select count(*)::int from public.profiles), 'an empty search lists everyone');
+select is((select count(*)::int from public.admin_list_users(null, 'all', 25, 0)), (select count(*)::int from public.profiles), 'a null search lists everyone');
+
+-- % and _ in the search text are literal characters, not wildcards.
+select is((select count(*)::int from public.admin_list_users('%', 'all', 25, 0)), 1, 'a % in the search matches only a name that contains %');
+select is((select count(*)::int from public.admin_list_users('u_@list', 'all', 25, 0)), 0, 'a _ in the search is not a single-character wildcard');
+select is((select count(*)::int from public.admin_list_users('done\_ok', 'all', 25, 0)), 0, 'a backslash is literal too');
+select is((select count(*)::int from public.admin_list_users('done_ok', 'all', 25, 0)), 1, 'a literal _ still matches');
+
+-- Access filter.
+select is(
+  (select array_agg(email order by email) from public.admin_list_users('@list.test', 'paid', 25, 0)),
+  array['u1@list.test'],
+  'paid tab: only the learner with a paid purchase (a duplicate alone is not access)'
+);
+select is(
+  (select array_agg(email order by email) from public.admin_list_users('@list.test', 'free', 25, 0)),
+  array['u2@list.test', 'u3@list.test'],
+  'free tab: everyone else'
+);
+select is(
+  (select has_access from public.admin_list_users('admin.t@example.com', 'all', 25, 0)),
+  true,
+  'an admin has access, like has_platform_access()'
+);
+select is(
+  (select count(*)::int from public.admin_list_users('', 'paid', 25, 0)) + (select count(*)::int from public.admin_list_users('', 'free', 25, 0)),
+  (select count(*)::int from public.admin_list_users('', 'all', 25, 0)),
+  'paid and free partition all'
+);
+
+-- Paging: the total is the match count on every row; a page past the end has no rows.
+select is((select count(*)::int from public.admin_list_users('@list.test', 'all', 2, 0)), 2, 'first page holds lim rows');
+select is((select array_agg(distinct total) from public.admin_list_users('@list.test', 'all', 2, 0)), array[3::bigint], 'total counts all matches, not the page');
+select is((select array_agg(email order by created_at desc) from public.admin_list_users('@list.test', 'all', 2, 2) r join public.profiles p using (id, email)), array['u1@list.test'], 'second page holds the rest');
+select is((select count(*)::int from public.admin_list_users('@list.test', 'all', 2, 6)), 0, 'a page past the end is empty');
 
 select * from finish();
 rollback;

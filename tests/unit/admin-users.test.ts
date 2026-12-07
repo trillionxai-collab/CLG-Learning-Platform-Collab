@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The admin users reads and `clearUserPhone`: each asks `requireAdmin()`
+ * before it builds a service-role client, and the list sends the database a
+ * normalised phone, a clean access filter and the right page window.
+ */
+
+const NOT_ADMIN = new Error("NEXT_HTTP_ERROR_FALLBACK;404");
+const requireAdmin = vi.fn<() => Promise<void>>();
+vi.mock("@/lib/admin-auth", () => ({ requireAdmin: () => requireAdmin() }));
+
+const createAdminClient = vi.fn();
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => createAdminClient() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const ID = "123e4567-e89b-42d3-a456-426614174000";
+
+beforeEach(() => {
+  requireAdmin.mockReset();
+  createAdminClient.mockReset();
+});
+
+describe("when the caller is not an admin", () => {
+  const calls: Array<[string, () => Promise<unknown>]> = [
+    ["listUsers", async () => (await import("@/lib/admin-users")).listUsers({})],
+    ["getUserDetail", async () => (await import("@/lib/admin-users")).getUserDetail(ID)],
+    ["clearUserPhone", async () => (await import("@/app/admin/actions")).clearUserPhone(ID)],
+  ];
+
+  it.each(calls)("%s rejects before any query", async (_name, call) => {
+    requireAdmin.mockRejectedValue(NOT_ADMIN);
+    await expect(call()).rejects.toBe(NOT_ADMIN);
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("clearUserPhone", () => {
+  it("refuses an id that is not a UUID without querying", async () => {
+    requireAdmin.mockResolvedValue();
+    const { clearUserPhone } = await import("@/app/admin/actions");
+    await expect(clearUserPhone("x' or true --")).resolves.toEqual({ ok: false, error: "User not found." });
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("sets profiles.phone to null for that user only", async () => {
+    requireAdmin.mockResolvedValue();
+    const eq = vi.fn(() => ({ select: async () => ({ data: [{ id: ID }], error: null }) }));
+    const update = vi.fn(() => ({ eq }));
+    const from = vi.fn(() => ({ update }));
+    createAdminClient.mockReturnValue({ from });
+    const { clearUserPhone } = await import("@/app/admin/actions");
+
+    await expect(clearUserPhone(ID)).resolves.toEqual({ ok: true });
+    expect(from).toHaveBeenCalledWith("profiles");
+    expect(update).toHaveBeenCalledWith({ phone: null });
+    expect(eq).toHaveBeenCalledWith("id", ID);
+  });
+
+  it("reports a user that does not exist", async () => {
+    requireAdmin.mockResolvedValue();
+    const eq = () => ({ select: async () => ({ data: [], error: null }) });
+    createAdminClient.mockReturnValue({ from: () => ({ update: () => ({ eq }) }) });
+    const { clearUserPhone } = await import("@/app/admin/actions");
+    await expect(clearUserPhone(ID)).resolves.toEqual({ ok: false, error: "User not found." });
+  });
+});
+
+describe("listUsers", () => {
+  const row = (total: number) => ({
+    id: ID,
+    full_name: "A",
+    email: "a@x.test",
+    phone: null,
+    latest_course_title: null,
+    latest_course_percent: null,
+    has_access: false,
+    has_duplicate: true,
+    last_sign_in_at: null,
+    total,
+  });
+
+  it("normalises a typed mobile, defaults a bad filter and bad page, and maps rows", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi.fn(async () => ({ data: [row(31)], error: null }));
+    createAdminClient.mockReturnValue({ rpc });
+    const { listUsers } = await import("@/lib/admin-users");
+
+    const result = await listUsers({ q: " 90000 00002 ", access: "bogus" as never, page: -3 });
+    expect(rpc).toHaveBeenCalledWith("admin_list_users", {
+      p_q: "+919000000002",
+      p_access: "all",
+      p_lim: 25,
+      p_off: 0,
+    });
+    expect(result.total).toBe(31);
+    expect(result.rows[0]).toMatchObject({ id: ID, paidTwice: true, hasAccess: false });
+  });
+
+  it("passes other text through and pages by 25", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi.fn(async () => ({ data: [row(60)], error: null }));
+    createAdminClient.mockReturnValue({ rpc });
+    const { listUsers } = await import("@/lib/admin-users");
+
+    await listUsers({ q: "100%_", access: "paid", page: 3 });
+    expect(rpc).toHaveBeenCalledWith("admin_list_users", { p_q: "100%_", p_access: "paid", p_lim: 25, p_off: 50 });
+  });
+
+  it("caps a huge page so the offset fits an int", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi.fn(async () => ({ data: [row(5)], error: null }));
+    createAdminClient.mockReturnValue({ rpc });
+    const { listUsers } = await import("@/lib/admin-users");
+
+    await listUsers({ page: 9_999_999_999_999 });
+    expect(rpc).toHaveBeenCalledWith("admin_list_users", expect.objectContaining({ p_off: 99_999 * 25 }));
+  });
+
+  it("past the last page returns no rows but the real total", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({ data: [row(7)], error: null });
+    createAdminClient.mockReturnValue({ rpc });
+    const { listUsers } = await import("@/lib/admin-users");
+
+    await expect(listUsers({ page: 9 })).resolves.toEqual({ rows: [], total: 7 });
+    expect(rpc).toHaveBeenLastCalledWith("admin_list_users", expect.objectContaining({ p_off: 0 }));
+  });
+});

@@ -421,6 +421,21 @@ export type Database = {
           total: number
         }[]
       }
+      admin_list_users: {
+        Args: { p_access: string; p_lim: number; p_off: number; p_q: string }
+        Returns: {
+          email: string
+          full_name: string
+          has_access: boolean
+          has_duplicate: boolean
+          id: string
+          last_sign_in_at: string
+          latest_course_percent: number
+          latest_course_title: string
+          phone: string
+          total: number
+        }[]
+      }
       admin_overview_stats: {
         Args: never
         Returns: {

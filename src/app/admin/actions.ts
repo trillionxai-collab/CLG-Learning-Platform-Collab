@@ -427,3 +427,29 @@ export async function setPublished(input: {
   refreshContent();
   return { ok: true };
 }
+
+// ---------------------------------------------------------------------------
+// Users
+// ---------------------------------------------------------------------------
+
+/**
+ * Clears a learner's mobile number ("Clear mobile number" on AD3c). Phones are
+ * unverified in Phase 1, so a wrong or squatted number would otherwise block
+ * its real owner from signing up (the sign-up check reads `profiles.phone`).
+ * The learner keeps the account and signs in with their email.
+ */
+export async function clearUserPhone(userId: string): Promise<Done | Failure> {
+  await requireAdmin();
+  const parsed = uuid.safeParse(userId);
+  if (!parsed.success) return fail("User not found.");
+
+  const { data, error } = await createAdminClient()
+    .from("profiles")
+    .update({ phone: null })
+    .eq("id", parsed.data)
+    .select("id");
+  if (error) throw new Error(`Could not clear the mobile number: ${error.message}`);
+  if (data.length === 0) return fail("User not found.");
+  revalidatePath("/admin/users", "layout");
+  return { ok: true };
+}
