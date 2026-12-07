@@ -27,6 +27,7 @@ const MSG = {
   passwordMismatch: "Passwords do not match",
   samePassword: "Choose a password different from your old one.",
   signupExpired: "Your sign-up session has expired. Please sign up again.",
+  signInAgain: "Your account is ready, but we couldn't sign you in. Please sign in.",
   resetExpired: "Your reset session has expired. Please start again.",
   rateLimited: "Too many attempts. Please wait a minute and try again.",
   generic: "Something went wrong. Please try again.",
@@ -45,14 +46,17 @@ function sendError(error: { code?: string; status?: number }): ActionResult {
   return fail(MSG.generic);
 }
 
-/** The profile (if any) for an email, read with the service role. */
+/**
+ * The profile (if any) for an email, read with the service role. Callers must
+ * check `error` and stop: a failed lookup must never look like "no account"
+ * (that would let a duplicate through or mislead a reset).
+ */
 async function profileByEmail(email: string) {
-  const { data } = await createAdminClient()
+  return createAdminClient()
     .from("profiles")
     .select("id, signup_completed_at")
     .eq("email", email)
     .maybeSingle();
-  return data;
 }
 
 // ---------------------------------------------------------------------------
@@ -75,14 +79,16 @@ export async function startSignup(input: {
   if (!email) return fail(MSG.invalidEmail);
 
   const admin = createAdminClient();
-  const { data: phoneOwner } = await admin
+  const { data: phoneOwner, error: phoneError } = await admin
     .from("profiles")
     .select("id")
     .eq("phone", phone)
     .maybeSingle();
+  if (phoneError) return fail(MSG.generic);
   if (phoneOwner) return fail(MSG.mobileTaken);
 
-  const existing = await profileByEmail(email);
+  const { data: existing, error: emailError } = await profileByEmail(email);
+  if (emailError) return fail(MSG.generic);
   if (existing?.signup_completed_at) return fail(MSG.emailTaken);
 
   const cookieStore = await cookies();
@@ -129,7 +135,8 @@ export async function resendCode(input: {
   const email = parseEmail(input.email);
   if (!email) return fail(MSG.invalidEmail);
 
-  const existing = await profileByEmail(email);
+  const { data: existing, error: lookupError } = await profileByEmail(email);
+  if (lookupError) return fail(MSG.generic);
   if (existing?.signup_completed_at) return fail(MSG.emailTaken);
 
   const supabase = await createServerClient();
@@ -186,7 +193,15 @@ export async function completeSignup(input: {
   }
 
   cookieStore.delete(SIGNUP_PHONE_COOKIE);
-  await supabase.auth.refreshSession();
+
+  // The new token carries signup_complete = true. If the refresh fails the
+  // old token would keep sending them back to 0d, so sign out locally and
+  // ask them to sign in (the account is complete; the password is set).
+  const { error: refreshError } = await supabase.auth.refreshSession();
+  if (refreshError) {
+    await supabase.auth.signOut({ scope: "local" });
+    return fail(MSG.signInAgain);
+  }
   redirect("/");
 }
 
@@ -211,11 +226,12 @@ export async function signIn(input: {
     const phone = normalizeIndianMobile(input.identifier);
     email = null;
     if (phone) {
-      const { data } = await createAdminClient()
+      const { data, error } = await createAdminClient()
         .from("profiles")
         .select("email")
         .eq("phone", phone)
         .maybeSingle();
+      if (error) return fail(MSG.generic);
       email = data?.email ?? null;
     }
   }
@@ -249,7 +265,8 @@ export async function startPasswordReset(input: {
   const email = parseEmail(input.email);
   if (!email) return fail(MSG.invalidEmail);
 
-  const existing = await profileByEmail(email);
+  const { data: existing, error: lookupError } = await profileByEmail(email);
+  if (lookupError) return fail(MSG.generic);
   if (!existing?.signup_completed_at) return fail(MSG.noAccount);
 
   const supabase = await createServerClient();
