@@ -1,9 +1,11 @@
 import { signOut } from "@/app/(auth)/actions";
 import { SecurityPassword } from "@/components/admin/SecurityPassword";
 import { Icon } from "@/components/ui/Icon";
+import { requireAdmin } from "@/lib/admin-auth";
 import { getViewer } from "@/lib/access";
 
 export default async function AdminProfilePage() {
+  await requireAdmin();
   const viewer = await getViewer();
   const initial = (viewer.fullName || viewer.email).trim().charAt(0).toUpperCase() || "?";
 

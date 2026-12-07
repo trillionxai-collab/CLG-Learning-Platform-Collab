@@ -1,9 +1,11 @@
 import "server-only";
+import { requireAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * Reads for the admin Overview (AD1). Service role, so only call these after
- * the admin layout has checked `is_admin()`. The numbers are computed in SQL
+ * Reads for the admin Overview (AD1). They use the service role, so each one
+ * calls `requireAdmin()` first (the layout alone does not cover them). The
+ * numbers are computed in SQL
  * (`admin_overview_stats`, `admin_recent_activity`, `admin_top_courses`).
  */
 
@@ -19,6 +21,7 @@ export type OverviewStats = {
 };
 
 export async function getOverviewStats(): Promise<OverviewStats> {
+  await requireAdmin();
   const { data, error } = await createAdminClient().rpc("admin_overview_stats");
   if (error) throw new Error(`Could not load overview stats: ${error.message}`);
   const row = data[0];
@@ -46,6 +49,7 @@ export type ActivityItem = {
 
 /** Newest first. */
 export async function getRecentActivity(limit = 10): Promise<ActivityItem[]> {
+  await requireAdmin();
   const { data, error } = await createAdminClient().rpc("admin_recent_activity", { lim: limit });
   if (error) throw new Error(`Could not load recent activity: ${error.message}`);
   return data;
@@ -63,6 +67,7 @@ export type TopCourse = {
 
 /** Published courses, most learners with progress first. */
 export async function getTopCourses(limit = 5): Promise<TopCourse[]> {
+  await requireAdmin();
   const { data, error } = await createAdminClient().rpc("admin_top_courses", { lim: limit });
   if (error) throw new Error(`Could not load top courses: ${error.message}`);
   return data.map((row) => ({

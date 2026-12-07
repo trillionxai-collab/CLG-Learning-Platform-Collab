@@ -144,6 +144,26 @@ test("the layout re-checks the database: a demoted admin with a stale token gets
   }
 });
 
+test("a demoted admin navigating client-side gets no overview data", async ({ page }) => {
+  const user = await createTestUser();
+  cleanup.push(() => deleteUsersByEmail([user.email]));
+  await db().from("profiles").update({ role: "admin", full_name: "Demoted Admin" }).eq("id", user.id);
+  await signIn(page, user.email);
+  await page.goto("/admin/profile");
+  await expect(page.getByRole("heading", { name: "Admin Profile" })).toBeVisible();
+
+  // The token still says admin; the database no longer does. The Overview
+  // link is a client-side navigation: the layout is not re-rendered, so the
+  // page and its data functions must check on their own.
+  await db().from("profiles").update({ role: "learner" }).eq("id", user.id);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview" }).click();
+
+  await expect(page.getByRole("heading", { name: "This page could not be found." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Platform Overview" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Total Users" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Recent Platform Activity" })).toHaveCount(0);
+});
+
 test("the admin profile shows the account, changes the password and signs out", async ({ page }) => {
   const user = await createTestUser();
   cleanup.push(() => deleteUsersByEmail([user.email]));

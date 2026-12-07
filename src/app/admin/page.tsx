@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Thumbnail } from "@/components/ui/Thumbnail";
+import { requireAdmin } from "@/lib/admin-auth";
 import { getOverviewStats, getRecentActivity, getTopCourses, type ActivityItem } from "@/lib/admin-stats";
 import { lessonCountLabel, timeAgo } from "@/lib/format";
 
@@ -60,6 +61,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
 }
 
 export default async function AdminOverviewPage() {
+  await requireAdmin();
   const [stats, topCourses, activity] = await Promise.all([
     getOverviewStats(),
     getTopCourses(5),

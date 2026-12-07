@@ -7,9 +7,12 @@ import { publicEnv } from "@/lib/env.public";
  * (`user_role`, `signup_complete`, added by the custom access token hook)
  * with no database query.
  *
- * Routing only: admin/layout.tsx and every admin action check `is_admin()` in
- * the database again. A role change made in SQL reaches the token at the next
- * refresh (within the JWT expiry, 1 hour by default).
+ * Routing only: every admin page, admin data function and admin action calls
+ * `requireAdmin()` (lib/admin-auth.ts), which checks `is_admin()` in the
+ * database again. The layout does that too, but a layout is not re-rendered on
+ * client-side navigation, so it cannot be the only gate. A role change made
+ * in SQL reaches the token at the next refresh (within the JWT expiry, 1 hour
+ * by default).
  */
 
 const LEGAL_PATHS = ["/terms", "/privacy", "/refund"];
