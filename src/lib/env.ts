@@ -25,6 +25,8 @@ export const serverSchema = z.object({
   RAZORPAY_KEY_ID: required,
   RAZORPAY_KEY_SECRET: required,
   RAZORPAY_WEBHOOK_SECRET: required,
+  // Optional: overrides the Orders API base URL. Only for tests (a local mock).
+  RAZORPAY_API_BASE: z.string().optional(),
 });
 
 const schema = publicSchema.extend(serverSchema.shape);
@@ -47,6 +49,7 @@ function load(): Env {
     RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
     RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
     RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
+    RAZORPAY_API_BASE: process.env.RAZORPAY_API_BASE || undefined,
   });
   return cached;
 }

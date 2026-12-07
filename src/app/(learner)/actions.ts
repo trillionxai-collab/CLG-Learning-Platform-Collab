@@ -1,6 +1,8 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { getUserAccess } from "@/lib/access";
+import { createOrder, markPurchasePaid, verifyCheckoutSignature } from "@/lib/razorpay";
 import { recordProgressFor, type RecordProgressResult } from "@/lib/progress-store";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -45,4 +47,43 @@ export async function getResourceUrl(resourceId: string): Promise<string> {
     .createSignedUrl(resource.file_path, RESOURCE_URL_SECONDS);
   if (signError || !data) throw new Error("Could not open resource");
   return data.signedUrl;
+}
+
+/**
+ * Starts the platform-fee payment: a Razorpay order for the signed-in user.
+ * Someone who already has access goes to My Courses instead.
+ */
+export async function startCheckout() {
+  const { userId, hasAccess } = await getUserAccess();
+  if (hasAccess) redirect("/my-courses");
+  return createOrder(userId);
+}
+
+/**
+ * Called by the browser after Razorpay Checkout succeeds. The order must be
+ * one of this user's own; the signature is checked against OUR stored order
+ * id, not the browser's. The webhook may record the same payment first, which
+ * `mark_purchase_paid` treats as already done.
+ */
+export async function confirmCheckout(input: { orderId: string; paymentId: string; signature: string }) {
+  const { userId } = await getUserAccess();
+  const { orderId, paymentId, signature } = input;
+  if (typeof orderId !== "string" || typeof paymentId !== "string" || typeof signature !== "string") {
+    throw new Error("Invalid payment details");
+  }
+
+  const { data: purchase, error } = await createAdminClient()
+    .from("purchases")
+    .select("razorpay_order_id")
+    .eq("user_id", userId)
+    .eq("razorpay_order_id", orderId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load order: ${error.message}`);
+  if (!purchase) throw new Error("Order not found");
+
+  if (!verifyCheckoutSignature(purchase.razorpay_order_id, paymentId, signature)) {
+    throw new Error("Payment signature mismatch");
+  }
+  await markPurchasePaid(purchase.razorpay_order_id, paymentId, null);
+  redirect("/checkout/success");
 }
