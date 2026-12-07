@@ -1,0 +1,532 @@
+-- RLS, functions, triggers, constraints and buckets for the Phase 1 schema.
+-- Runs in one transaction that is rolled back. Fixtures use their own users
+-- and courses; only the token-hook test reads the seeded admin.
+--
+-- Acting as a user: `set local role authenticated` plus the JWT claims that
+-- auth.uid() reads. `reset role` goes back to postgres.
+
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(97);
+
+-- ---------------------------------------------------------------------------
+-- Fixtures (as postgres)
+-- ---------------------------------------------------------------------------
+
+-- Learner A, learner B, admin T. Mixed-case email checks lower-casing.
+insert into auth.users (id, instance_id, aud, role, email) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'Learner.A@Example.COM'),
+  ('aaaaaaaa-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'learner.b@example.com'),
+  ('aaaaaaaa-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'admin.t@example.com');
+
+update public.profiles set role = 'admin' where id = 'aaaaaaaa-0000-0000-0000-000000000003';
+update public.profiles set full_name = 'Learner B' where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+update public.profiles set full_name = 'Learner A' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+
+-- Course P is published, course D is draft.
+insert into public.courses (id, slug, title, topic, status) values
+  ('cccccccc-0000-0000-0000-000000000001', 'test-published', 'Published', 'Test', 'published'),
+  ('cccccccc-0000-0000-0000-000000000002', 'test-draft', 'Draft', 'Test', 'draft');
+
+-- P1 published, P2 published, P3 draft (inside P); D1 published (inside D).
+insert into public.lessons (id, course_id, position, title, bunny_video_id, status, is_free_preview) values
+  ('11111111-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 1, 'P1', 'test-p1', 'published', true),
+  ('11111111-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 2, 'P2', 'test-p2', 'published', false),
+  ('11111111-0000-0000-0000-000000000003', 'cccccccc-0000-0000-0000-000000000001', 3, 'P3', 'test-p3', 'draft', false),
+  ('11111111-0000-0000-0000-000000000004', 'cccccccc-0000-0000-0000-000000000002', 1, 'D1', 'test-d1', 'published', false);
+
+-- Resources: published in P, published in D, published standalone, draft standalone.
+insert into public.resources (id, course_id, title, type, file_path, file_name, size_bytes, status) values
+  ('eeeeeeee-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'R-P', 'pdf', 'r/p.pdf', 'p.pdf', 10, 'published'),
+  ('eeeeeeee-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000002', 'R-D', 'pdf', 'r/d.pdf', 'd.pdf', 10, 'published'),
+  ('eeeeeeee-0000-0000-0000-000000000003', null, 'R-S', 'pdf', 'r/s.pdf', 's.pdf', 10, 'published'),
+  ('eeeeeeee-0000-0000-0000-000000000004', null, 'R-X', 'pdf', 'r/x.pdf', 'x.pdf', 10, 'draft');
+
+-- Learner B's private data.
+insert into public.lesson_progress (user_id, lesson_id, watched_until) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000001', 30);
+insert into public.saved_items (user_id, course_id) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001');
+insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'order_test_b', 99900);
+insert into public.certificates (user_id, course_id, credential_id, name_on_certificate) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-B', 'Learner B');
+
+-- Learner A owns one purchase row (created, not paid).
+insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'order_test_a1', 99900);
+
+-- ---------------------------------------------------------------------------
+-- Profiles and email
+-- ---------------------------------------------------------------------------
+
+select is(
+  (select email from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+  'learner.a@example.com',
+  'new auth user gets a profile with the lower-cased email'
+);
+select is(
+  (select role from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000002'),
+  'learner',
+  'new profile defaults to role learner'
+);
+
+update auth.users set email = 'New.Email@Example.com' where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+select is(
+  (select email from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000002'),
+  'new.email@example.com',
+  'changing auth.users.email updates profiles.email (lower-cased)'
+);
+
+-- ---------------------------------------------------------------------------
+-- Anonymous visibility
+-- ---------------------------------------------------------------------------
+
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+set local role anon;
+select is((select count(*)::int from public.courses), 0, 'anon selects 0 courses');
+select is((select count(*)::int from public.lessons), 0, 'anon selects 0 lessons');
+select is((select count(*)::int from public.resources), 0, 'anon selects 0 resources');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Learner A: visibility
+-- ---------------------------------------------------------------------------
+
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}', true);
+set local role authenticated;
+
+select is((select count(*)::int from public.courses where status = 'draft'), 0, 'learner sees no draft courses');
+select results_eq(
+  $$ select slug from public.courses where id in ('cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000002') $$,
+  $$ values ('test-published') $$,
+  'learner sees the published course only'
+);
+select results_eq(
+  $$ select title from public.lessons where id::text like '11111111-%' order by title $$,
+  $$ values ('P1'), ('P2') $$,
+  'learner sees only published lessons inside published courses'
+);
+select results_eq(
+  $$ select title from public.resources where id::text like 'eeeeeeee-%' order by title $$,
+  $$ values ('R-P'), ('R-S') $$,
+  'learner sees published resources whose course (if any) is published'
+);
+
+select is((select count(*)::int from public.profiles), 1, 'learner sees only their own profile');
+
+-- ---------------------------------------------------------------------------
+-- Learner A: other users' data
+-- ---------------------------------------------------------------------------
+
+select is((select count(*)::int from public.lesson_progress where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 0, 'learner cannot see another user''s lesson_progress');
+select is((select count(*)::int from public.saved_items where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 0, 'learner cannot see another user''s saved_items');
+select is((select count(*)::int from public.purchases where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 0, 'learner cannot see another user''s purchases');
+select is((select count(*)::int from public.certificates where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 0, 'learner cannot see another user''s certificates');
+select is((select count(*)::int from public.purchases), 1, 'learner sees their own purchase');
+
+update public.profiles set full_name = 'hacked' where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+reset role;
+select is(
+  (select full_name from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000002'),
+  'Learner B',
+  'learner cannot update another learner''s profile'
+);
+
+-- ---------------------------------------------------------------------------
+-- Learner A: forbidden writes
+-- ---------------------------------------------------------------------------
+
+set local role authenticated;
+
+select throws_ok(
+  $$ insert into public.purchases (user_id, razorpay_order_id, amount_paise, status) values ('aaaaaaaa-0000-0000-0000-000000000001', 'order_forged', 100, 'paid') $$,
+  '42501', null, 'learner cannot insert into purchases'
+);
+select throws_ok(
+  $$ update public.purchases set status = 'paid' where user_id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
+  '42501', null, 'learner cannot update purchases'
+);
+select throws_ok(
+  $$ insert into public.certificates (user_id, course_id, credential_id, name_on_certificate) values ('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'FORGED', 'A') $$,
+  '42501', null, 'learner cannot insert into certificates'
+);
+select throws_ok(
+  $$ update public.certificates set name_on_certificate = 'x' $$,
+  '42501', null, 'learner cannot update certificates'
+);
+select throws_ok(
+  $$ insert into public.lesson_progress (user_id, lesson_id, completed_at) values ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', now()) $$,
+  '42501', null, 'learner cannot insert into lesson_progress'
+);
+select throws_ok(
+  $$ update public.lesson_progress set completed_at = now() $$,
+  '42501', null, 'learner cannot update lesson_progress'
+);
+select throws_ok(
+  $$ delete from public.purchases $$,
+  '42501', null, 'learner cannot delete purchases'
+);
+select throws_ok(
+  $$ update public.profiles set role = 'admin' where id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
+  '42501', null, 'learner cannot update profiles.role'
+);
+select throws_ok(
+  $$ update public.profiles set phone = '+919876543210' where id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
+  '42501', null, 'learner cannot update profiles.phone'
+);
+select throws_ok(
+  $$ update public.profiles set signup_completed_at = now() where id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
+  '42501', null, 'learner cannot update profiles.signup_completed_at'
+);
+select throws_ok(
+  $$ update public.profiles set email = 'x@example.com' where id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
+  '42501', null, 'learner cannot update profiles.email'
+);
+select throws_ok(
+  $$ insert into public.courses (slug, title, topic) values ('learner-course', 'x', 'x') $$,
+  '42501', null, 'learner cannot insert courses'
+);
+
+update public.courses set title = 'hacked' where id = 'cccccccc-0000-0000-0000-000000000001';
+update public.profiles
+  set full_name = 'Learner A Renamed', avatar_path = 'aaaaaaaa-0000-0000-0000-000000000001/a.png', lesson_reminders = false
+  where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+
+-- saved_items: own insert/delete only.
+select lives_ok(
+  $$ insert into public.saved_items (user_id, lesson_id) values ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001') $$,
+  'learner can save a lesson for themselves'
+);
+select throws_ok(
+  $$ insert into public.saved_items (user_id, lesson_id) values ('aaaaaaaa-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000002') $$,
+  '42501', null, 'learner cannot save items for another user'
+);
+select throws_ok(
+  $$ insert into public.saved_items (user_id, course_id, lesson_id) values ('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002') $$,
+  '23514', null, 'a saved item references exactly one of course or lesson'
+);
+delete from public.saved_items where user_id = 'aaaaaaaa-0000-0000-0000-000000000002';
+
+select is((select public.has_platform_access()), false, 'has_platform_access() is false for an unpaid learner');
+select is((select public.is_admin()), false, 'is_admin() is false for a learner');
+
+reset role;
+
+select is(
+  (select title from public.courses where id = 'cccccccc-0000-0000-0000-000000000001'),
+  'Published',
+  'learner cannot update courses'
+);
+select is(
+  (select full_name from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+  'Learner A Renamed',
+  'learner can update their own full_name'
+);
+select is(
+  (select lesson_reminders from public.profiles where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+  false,
+  'learner can update their own lesson_reminders'
+);
+select is(
+  (select count(*)::int from public.saved_items where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'),
+  1,
+  'learner cannot delete another user''s saved_items'
+);
+
+-- ---------------------------------------------------------------------------
+-- Access checks
+-- ---------------------------------------------------------------------------
+
+insert into public.purchases (user_id, razorpay_order_id, amount_paise, status, paid_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'order_test_a_paid', 99900, 'paid', now());
+
+set local role authenticated;
+select is((select public.has_platform_access()), true, 'has_platform_access() is true after a paid purchase');
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000003","role":"authenticated"}', true);
+set local role authenticated;
+select is((select public.has_platform_access()), true, 'has_platform_access() is true for an admin');
+select is((select public.is_admin()), true, 'is_admin() is true for an admin');
+
+-- ---------------------------------------------------------------------------
+-- Admin
+-- ---------------------------------------------------------------------------
+
+select ok((select count(*) from public.courses where status = 'draft') >= 1, 'admin sees draft courses');
+select is((select count(*)::int from public.lessons where id::text like '11111111-%'), 4, 'admin sees all lessons');
+select is((select count(*)::int from public.resources where id::text like 'eeeeeeee-%'), 4, 'admin sees all resources');
+select ok((select count(*) from public.profiles) >= 3, 'admin sees all profiles');
+select ok((select count(*) from public.purchases) >= 3, 'admin sees all purchases');
+select is((select count(*)::int from public.lesson_progress where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 1, 'admin sees all lesson_progress');
+select is((select count(*)::int from public.saved_items where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 1, 'admin sees all saved_items');
+select is((select count(*)::int from public.certificates where user_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 1, 'admin sees all certificates');
+
+select lives_ok(
+  $$ insert into public.courses (id, slug, title, topic) values ('cccccccc-0000-0000-0000-000000000009', 'admin-course', 'Admin course', 'Test') $$,
+  'admin can insert courses'
+);
+select lives_ok(
+  $$ insert into public.lessons (course_id, position, title, bunny_video_id) values ('cccccccc-0000-0000-0000-000000000009', 1, 'A1', 'test-admin-1') $$,
+  'admin can insert lessons'
+);
+select lives_ok(
+  $$ insert into public.resources (title, type, file_path, file_name, size_bytes) values ('Admin res', 'audio', 'r/a.mp3', 'a.mp3', 1000) $$,
+  'admin can insert resources'
+);
+select results_eq(
+  $$ update public.courses set title = 'Draft renamed' where id = 'cccccccc-0000-0000-0000-000000000002' returning title $$,
+  $$ values ('Draft renamed') $$,
+  'admin can update courses'
+);
+select results_eq(
+  $$ update public.lessons set title = 'P3 renamed' where id = '11111111-0000-0000-0000-000000000003' returning title $$,
+  $$ values ('P3 renamed') $$,
+  'admin can update lessons'
+);
+select results_eq(
+  $$ delete from public.resources where id = 'eeeeeeee-0000-0000-0000-000000000004' returning title $$,
+  $$ values ('R-X') $$,
+  'admin can delete resources'
+);
+select results_eq(
+  $$ delete from public.courses where id = 'cccccccc-0000-0000-0000-000000000009' returning slug $$,
+  $$ values ('admin-course') $$,
+  'admin can delete courses'
+);
+select throws_ok(
+  $$ update public.purchases set status = 'paid' $$,
+  '42501', null, 'admin cannot write purchases from the client'
+);
+
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- updated_at trigger
+-- ---------------------------------------------------------------------------
+
+update public.courses set updated_at = '2000-01-01' where id = 'cccccccc-0000-0000-0000-000000000001';
+select is(
+  (select updated_at from public.courses where id = 'cccccccc-0000-0000-0000-000000000001'),
+  now(),
+  'updating a course sets updated_at = now()'
+);
+update public.lessons set title = 'P1 again' where id = '11111111-0000-0000-0000-000000000001';
+select is(
+  (select updated_at from public.lessons where id = '11111111-0000-0000-0000-000000000001'),
+  now(),
+  'updating a lesson sets updated_at = now()'
+);
+
+-- ---------------------------------------------------------------------------
+-- Constraints
+-- ---------------------------------------------------------------------------
+
+select throws_ok(
+  $$ insert into public.lessons (course_id, position, title, bunny_video_id, is_free_preview) values ('cccccccc-0000-0000-0000-000000000001', 9, 'P9', 'test-p9', true) $$,
+  '23505', null, 'a second free-preview lesson in the same course fails'
+);
+select throws_ok(
+  $$ insert into public.purchases (user_id, razorpay_order_id, amount_paise, status) values ('aaaaaaaa-0000-0000-0000-000000000001', 'order_test_a_paid2', 99900, 'paid') $$,
+  '23505', null, 'a second paid purchase for the same user fails'
+);
+select throws_ok(
+  $$ update public.profiles set phone = '+911234567890' where id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
+  '23514', null, 'phone must be an Indian mobile number in E.164'
+);
+
+-- ---------------------------------------------------------------------------
+-- Function permissions
+-- ---------------------------------------------------------------------------
+
+select ok(not has_function_privilege('anon', 'public.mark_purchase_paid(text, text, text)', 'execute'), 'anon cannot execute mark_purchase_paid');
+select ok(not has_function_privilege('authenticated', 'public.mark_purchase_paid(text, text, text)', 'execute'), 'authenticated cannot execute mark_purchase_paid');
+select ok(not has_function_privilege('anon', 'public.issue_certificate(uuid, uuid)', 'execute'), 'anon cannot execute issue_certificate');
+select ok(not has_function_privilege('authenticated', 'public.issue_certificate(uuid, uuid)', 'execute'), 'authenticated cannot execute issue_certificate');
+select ok(not has_function_privilege('authenticated', 'public.custom_access_token_hook(jsonb)', 'execute'), 'authenticated cannot execute custom_access_token_hook');
+select ok(has_function_privilege('supabase_auth_admin', 'public.custom_access_token_hook(jsonb)', 'execute'), 'supabase_auth_admin can execute custom_access_token_hook');
+select ok(has_function_privilege('service_role', 'public.mark_purchase_paid(text, text, text)', 'execute'), 'service_role can execute mark_purchase_paid');
+select is(
+  (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname like 'admin\_%'
+      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))),
+  0,
+  'anon and authenticated cannot execute any admin_* function'
+);
+
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}', true);
+set local role authenticated;
+select throws_ok(
+  $$ select public.mark_purchase_paid('order_test_a1', 'pay_forged', 'upi') $$,
+  '42501', null, 'a learner calling mark_purchase_paid is denied'
+);
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- custom_access_token_hook. postgres cannot `set role supabase_auth_admin`
+-- locally, so check that role's grants and policy, then call as postgres.
+-- ---------------------------------------------------------------------------
+
+select ok(has_table_privilege('supabase_auth_admin', 'public.profiles', 'select'), 'supabase_auth_admin can select profiles');
+select policy_roles_are('public', 'profiles', 'profiles: token hook reads all', array['supabase_auth_admin'], 'the token hook has an RLS policy for supabase_auth_admin');
+select is(
+  (select public.custom_access_token_hook(jsonb_build_object(
+    'user_id', (select id from auth.users where email = 'admin@test.local'),
+    'claims', jsonb_build_object('role', 'authenticated')
+  )) -> 'claims' -> 'user_role'),
+  '"admin"'::jsonb,
+  'hook adds user_role = admin for the seeded admin'
+);
+select is(
+  (select public.custom_access_token_hook(jsonb_build_object(
+    'user_id', (select id from auth.users where email = 'admin@test.local'),
+    'claims', jsonb_build_object('role', 'authenticated')
+  )) -> 'claims' -> 'signup_complete'),
+  'true'::jsonb,
+  'hook adds signup_complete = true for the seeded admin'
+);
+select is(
+  (select public.custom_access_token_hook(jsonb_build_object(
+    'user_id', 'aaaaaaaa-0000-0000-0000-000000000001',
+    'claims', jsonb_build_object('role', 'authenticated')
+  )) -> 'claims'),
+  '{"role": "authenticated", "user_role": "learner", "signup_complete": false}'::jsonb,
+  'hook adds user_role = learner and signup_complete = false, keeping other claims'
+);
+
+-- ---------------------------------------------------------------------------
+-- format_code
+-- ---------------------------------------------------------------------------
+
+select is(public.format_code('CL', 1), 'CL-' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY') || '-000001', 'format_code zero-pads to 6 digits');
+select is(public.format_code('CL', 1234567), 'CL-' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY') || '-1234567', 'format_code never truncates 7+ digits');
+
+-- ---------------------------------------------------------------------------
+-- mark_purchase_paid (as service_role, like the webhook)
+-- ---------------------------------------------------------------------------
+
+-- Learner B has order_test_b (created) and no paid purchase.
+insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'order_test_b2', 99900);
+
+set local role service_role;
+select is(public.mark_purchase_paid('order_missing', 'pay_x', 'upi'), 'unknown_order', 'mark_purchase_paid: unknown order');
+select is(public.mark_purchase_paid('order_test_b', 'pay_b1', 'upi'), 'paid', 'mark_purchase_paid: first payment is paid');
+reset role;
+
+select results_eq(
+  $$ select status, razorpay_payment_id, method, paid_at is not null, receipt_no ~ ('^CL-' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY') || '-[0-9]{6,}$')
+     from public.purchases where razorpay_order_id = 'order_test_b' $$,
+  $$ values ('paid'::text, 'pay_b1'::text, 'upi'::text, true, true) $$,
+  'mark_purchase_paid records status, payment id, method, paid_at and a receipt number'
+);
+
+set local role service_role;
+select is(public.mark_purchase_paid('order_test_b', 'pay_b1', 'upi'), 'already_recorded', 'mark_purchase_paid: replay of a paid order is already_recorded');
+select is(public.mark_purchase_paid('order_test_b2', 'pay_b2', 'card'), 'duplicate', 'mark_purchase_paid: second paid order for the same user is duplicate');
+select is(public.mark_purchase_paid('order_test_b2', 'pay_b2', 'card'), 'already_recorded', 'mark_purchase_paid: replay of a duplicate order is already_recorded');
+reset role;
+
+select results_eq(
+  $$ select status, razorpay_payment_id, method, paid_at is not null, receipt_no is null
+     from public.purchases where razorpay_order_id = 'order_test_b2' $$,
+  $$ values ('duplicate'::text, 'pay_b2'::text, 'card'::text, true, true) $$,
+  'a duplicate payment is recorded without a receipt number'
+);
+
+-- ---------------------------------------------------------------------------
+-- issue_certificate (as service_role)
+-- ---------------------------------------------------------------------------
+
+-- Course P has published lessons P1, P2 and draft P3. Learner A completes P1 only.
+insert into public.lesson_progress (user_id, lesson_id, completed_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', now());
+
+set local role service_role;
+select is(
+  public.issue_certificate('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001'),
+  null,
+  'issue_certificate returns null while a published lesson is incomplete'
+);
+reset role;
+
+insert into public.lesson_progress (user_id, lesson_id, completed_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002', now());
+
+set local role service_role;
+select matches(
+  public.issue_certificate('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001'),
+  '^CL-CERT-' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY') || '-[0-9]{6,}$',
+  'issue_certificate returns a CL-CERT-<year>-NNNNNN id once all published lessons are complete (draft lessons ignored)'
+);
+reset role;
+
+select results_eq(
+  $$ select credential_id, name_on_certificate from public.certificates
+     where user_id = 'aaaaaaaa-0000-0000-0000-000000000001' and course_id = 'cccccccc-0000-0000-0000-000000000001' $$,
+  $$ select public.issue_certificate('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001'), 'Learner A Renamed'::text $$,
+  'issue_certificate returns the same id on a second call and uses profiles.full_name'
+);
+select is(
+  (select count(*)::int from public.certificates where user_id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+  1,
+  'issue_certificate does not insert a second certificate'
+);
+insert into public.courses (id, slug, title, topic, status) values
+  ('cccccccc-0000-0000-0000-000000000003', 'test-empty', 'Empty', 'Test', 'published');
+select is(
+  public.issue_certificate('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003'),
+  null,
+  'issue_certificate returns null for a course with no published lessons'
+);
+
+-- ---------------------------------------------------------------------------
+-- Buckets and storage policies
+-- ---------------------------------------------------------------------------
+
+select results_eq(
+  $$ select id, public, file_size_limit, allowed_mime_types from storage.buckets
+     where id in ('thumbnails', 'resources', 'avatars') order by id $$,
+  $$ values
+     ('avatars'::text, false, 2097152::bigint, array['image/jpeg', 'image/png', 'image/webp']::text[]),
+     ('resources'::text, false, 1073741824::bigint, array['application/pdf', 'image/png', 'image/jpeg', 'audio/mpeg']::text[]),
+     ('thumbnails'::text, true, 2097152::bigint, array['image/jpeg', 'image/png', 'image/webp']::text[]) $$,
+  'buckets: thumbnails public; resources and avatars private; limits and types'
+);
+
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}', true);
+set local role authenticated;
+select lives_ok(
+  $$ insert into storage.objects (bucket_id, name) values ('avatars', 'aaaaaaaa-0000-0000-0000-000000000001/me.png') $$,
+  'learner can upload an avatar inside their own folder'
+);
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name) values ('avatars', 'aaaaaaaa-0000-0000-0000-000000000002/me.png') $$,
+  '42501', null, 'learner cannot upload an avatar into another user''s folder'
+);
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name) values ('resources', 'r/forged.pdf') $$,
+  '42501', null, 'learner cannot upload to resources'
+);
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name) values ('thumbnails', 't/forged.png') $$,
+  '42501', null, 'learner cannot upload to thumbnails'
+);
+reset role;
+
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000003","role":"authenticated"}', true);
+set local role authenticated;
+select lives_ok(
+  $$ insert into storage.objects (bucket_id, name) values ('resources', 'r/admin.pdf') $$,
+  'admin can upload to resources'
+);
+select is(
+  (select count(*)::int from storage.objects where bucket_id = 'avatars' and name like 'aaaaaaaa-0000-0000-0000-000000000001/%'),
+  1,
+  'admin can see learner avatars'
+);
+reset role;
+
+select * from finish();
+rollback;
