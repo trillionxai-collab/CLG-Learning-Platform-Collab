@@ -32,9 +32,25 @@ describe("parsePublicEnv (client-safe)", () => {
       parsePublicEnv({
         ...publicVars,
         NEXT_PUBLIC_SUPABASE_URL: undefined,
-        NEXT_PUBLIC_SITE_URL: "",
+        NEXT_PUBLIC_RAZORPAY_KEY_ID: "",
       }),
-    ).toThrow(/NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SITE_URL/);
+    ).toThrow(/NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_RAZORPAY_KEY_ID/);
+  });
+
+  it("treats empty guide video, site URL and Turnstile key as not set", () => {
+    const parsed = parsePublicEnv({
+      ...publicVars,
+      NEXT_PUBLIC_GUIDE_VIDEO_ID: "",
+      NEXT_PUBLIC_SITE_URL: "",
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+    });
+    expect(parsed.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
+    expect(parsed.NEXT_PUBLIC_SITE_URL).toBeUndefined();
+    expect(parsed.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBeUndefined();
+    expect(
+      parsePublicEnv({ ...publicVars, NEXT_PUBLIC_GUIDE_VIDEO_ID: undefined })
+        .NEXT_PUBLIC_GUIDE_VIDEO_ID,
+    ).toBeUndefined();
   });
 });
 
@@ -54,7 +70,7 @@ describe("parseEnv (server-only)", () => {
 
   it("also requires the public variables", () => {
     expect(() =>
-      parseEnv({ ...full, NEXT_PUBLIC_SITE_URL: undefined }),
-    ).toThrow(/NEXT_PUBLIC_SITE_URL/);
+      parseEnv({ ...full, NEXT_PUBLIC_SUPABASE_ANON_KEY: undefined }),
+    ).toThrow(/NEXT_PUBLIC_SUPABASE_ANON_KEY/);
   });
 });

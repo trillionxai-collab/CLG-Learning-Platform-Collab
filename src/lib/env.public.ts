@@ -7,16 +7,23 @@ import { z } from "zod";
  */
 
 const required = z.string().min(1);
+/** Optional; an empty string counts as not set. */
+const optional = z
+  .string()
+  .optional()
+  .transform((value) => value || undefined);
 
 export const publicSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: required,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: required,
-  NEXT_PUBLIC_GUIDE_VIDEO_ID: required,
+  // Optional. When empty the sign-in card keeps the plain thumbnail.
+  NEXT_PUBLIC_GUIDE_VIDEO_ID: optional,
   NEXT_PUBLIC_RAZORPAY_KEY_ID: required,
   // Optional. When empty the Turnstile widget is not rendered. The secret key
   // lives in the Supabase dashboard, not here.
-  NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().optional(),
-  NEXT_PUBLIC_SITE_URL: required,
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: optional,
+  // Optional and not read anywhere yet.
+  NEXT_PUBLIC_SITE_URL: optional,
 });
 
 export type PublicEnv = z.infer<typeof publicSchema>;

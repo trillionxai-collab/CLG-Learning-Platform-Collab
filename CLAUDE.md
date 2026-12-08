@@ -17,7 +17,7 @@ Read `memory/` at the start of each session and keep it updated as you work:
 Next.js (App Router, `src/`, TypeScript) + Tailwind CSS v4 + Supabase (Postgres, Auth, Storage) + Bunny Stream + Razorpay. Next.js 16 uses `src/proxy.ts` (not `middleware.ts`). Design tokens from Stitch live in `src/app/globals.css` (`@theme`). Env vars are validated lazily in `src/lib/env.ts`; copy `.env.example` to `.env.local`.
 
 - `npm run dev`: dev server on http://localhost:3000
-- `npm test`: unit tests (Vitest, `tests/unit`)
+- `npm test`: Vitest, `tests/unit` and `tests/integration`; `tests/unit/purchases.test.ts` and `tests/integration` talk to the local DB, so they need `supabase start` and `.env.local`
 - `npm run test:e2e`: Playwright (`tests/e2e`, starts `npm run dev`)
 - `npm run db:test`: `supabase test db` (pgTAP)
 - `npm run lint`, `npm run build`
