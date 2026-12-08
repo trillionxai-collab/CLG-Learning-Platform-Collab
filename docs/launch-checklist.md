@@ -1,0 +1,76 @@
+# Launch checklist: learn.cannalogic.in
+
+Manual steps. Nothing here is automated. Items marked "confirm" were not verified when this was written; check them in the dashboard.
+
+## Supabase production project
+
+- [ ] Project in ap-south-1 on the **Pro plan** (needed for 1 GB files)
+- [ ] Link the CLI to it and apply the migrations: `supabase link`, then `supabase db push`
+- [ ] Site URL set to `https://learn.cannalogic.in`
+- [ ] Storage, Settings: global file size limit 1 GB (local `supabase/config.toml` already has `1GiB`; the hosted project has its own setting)
+- [ ] Auth, Hooks: enable the custom access token hook, `public.custom_access_token_hook`
+- [ ] Auth, Bot and Abuse Protection: enable CAPTCHA with Turnstile and enter the Turnstile secret key
+- [ ] Resend SMTP configured (copy the host, user and password settings from Resend's Supabase guide)
+- [ ] Email rate limit raised above the default 30/hour (Auth, Rate Limits)
+- [ ] The "Magic link or OTP", "Confirm sign up" and "Change email address" templates show only `{{ .Token }}` (local copy: `supabase/templates/code.html`; hosted templates are set in the dashboard)
+- [ ] Email provider on; phone provider off until SMS is set up
+- [ ] Asymmetric JWT signing keys enabled, so `getClaims` verifies tokens locally instead of calling the auth server (confirm where this lives in the dashboard: Project Settings, JWT Keys)
+- [ ] First admin made: `update profiles set role = 'admin' where email = lower('…');` (profile emails are stored lowercase). The role reaches the token at its next refresh, so sign out and in again.
+
+## Cloudflare Turnstile
+
+- [ ] Widget created for `learn.cannalogic.in`
+- [ ] Site key set as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` in Vercel
+- [ ] Secret key set in Supabase (Auth, Bot and Abuse Protection)
+
+## Resend
+
+- [ ] Sending domain verified on cannalogic.in (needs DNS records at GoDaddy)
+
+## Bunny Stream library
+
+- [ ] Token authentication on
+- [ ] MediaCage Basic on
+- [ ] Allowed referrer `learn.cannalogic.in`
+- [ ] "Keep original files" on
+- [ ] India coverage in the Standard network
+- [ ] Confirmed with Bunny support (email) that cannabis-education content is allowed
+
+## Razorpay
+
+- [ ] Live keys created
+- [ ] Payment capture set to **automatic**
+- [ ] Webhook at `https://learn.cannalogic.in/api/webhooks/razorpay` for `payment.captured`, with its secret (`RAZORPAY_WEBHOOK_SECRET`)
+- [ ] Account confirmed approved for the course business
+
+## Vercel
+
+- [ ] Project region `bom1`
+- [ ] Every variable from `.env.example` set for Production (`RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID` must be the same live key; `NEXT_PUBLIC_SITE_URL=https://learn.cannalogic.in`)
+- [ ] `RAZORPAY_API_BASE` and `BUNNY_API_BASE` are **not** set in production (test-only overrides for local mock servers)
+- [ ] Node.js 22 or newer (supabase-js needs 22+). `package.json` has no `engines` field; confirm the project setting (Settings, Build and Deployment, Node.js Version) is not pinned to 20
+- [ ] Domain `learn.cannalogic.in` added, with a CNAME at GoDaddy
+- [ ] Vercel Firewall: a rate-limit rule on POST requests to `/auth` (sign-up, sign-in, password reset)
+- [ ] Check whether Supabase Auth's per-IP rate limits see the real client IP when calls come from the server (they may all appear to come from Vercel's IP, so one user could exhaust the limit for everyone)
+
+## Manual end-to-end checks the automated tests could not cover
+
+- [ ] Razorpay test-mode payment, including the real webhook payload (the e2e tests use a stubbed checkout and hand-built webhook bodies)
+- [ ] Bunny playback progress events (Player.js) with a real library: confirm a lesson completes 3 seconds before the end
+- [ ] Email change on hosted Supabase: confirm whether both codes (old and new address) are required; local config has `double_confirm_changes = true`
+- [ ] Certificate print layout (print preview and a saved PDF)
+
+## Legal (later, client)
+
+- [ ] Text supplied for `content/legal/terms.md`, `privacy.md` and `refund.md` (each says "Coming soon." for now; the refund page says no refunds)
+- [ ] Decision made on the certificate disclaimer
+
+## Smoke test on production
+
+- [ ] Sign up with a real email
+- [ ] Buy with Razorpay test mode first, then ₹199 live
+- [ ] Watch a full lesson and confirm it is marked complete
+
+## Later
+
+- [ ] SMS via DLT/MSG91 is deferred (mobile verification will be added later); phone provider stays off until then

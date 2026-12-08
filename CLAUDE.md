@@ -22,3 +22,7 @@ Next.js (App Router, `src/`, TypeScript) + Tailwind CSS v4 + Supabase (Postgres,
 - `npm run db:test`: `supabase test db` (pgTAP)
 - `npm run lint`, `npm run build`
 - local DB: `supabase start`; reset with `supabase db reset`
+
+## Deploy
+
+Manual steps are in `docs/launch-checklist.md`. Migrations go to production with `supabase db push` against the linked project. Env vars: every name in `.env.example` is set in Vercel. `RAZORPAY_API_BASE` and `BUNNY_API_BASE` are test-only (local mock servers) and must never be set in production.
