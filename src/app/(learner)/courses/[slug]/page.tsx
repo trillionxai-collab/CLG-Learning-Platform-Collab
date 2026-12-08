@@ -86,7 +86,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="font-title text-title-sm text-on-surface md:text-title-md">
-                      {lesson.position}. {lesson.title}
+                      {lesson.number}. {lesson.title}
                     </p>
                     <p className="font-mono text-mono-sm tabular-nums text-on-surface-variant">
                       {formatClock(lesson.durationSeconds)}

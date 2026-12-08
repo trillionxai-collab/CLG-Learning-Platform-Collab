@@ -35,7 +35,7 @@ export function SavedCard({ item, hasAccess }: { item: SavedItem; hasAccess: boo
               ) : (
                 <>
                   <span>
-                    Lesson {item.position} • {item.courseTitle}
+                    Lesson {item.number} • {item.courseTitle}
                   </span>
                   {item.isFreePreview && <Badge tone="success">Free Preview</Badge>}
                 </>

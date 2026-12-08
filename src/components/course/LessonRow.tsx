@@ -19,14 +19,14 @@ const STATE_LABEL: Record<LessonRowState, string> = {
  */
 export function LessonRow({
   href,
-  position,
+  number,
   title,
   durationSeconds,
   thumbnailPath,
   state,
 }: {
   href: string;
-  position: number;
+  number: number;
   title: string;
   durationSeconds: number;
   thumbnailPath: string | null;
@@ -61,7 +61,7 @@ export function LessonRow({
         </Thumbnail>
         <div className="min-w-0 flex-1">
           <p className="font-title text-title-sm text-on-surface">
-            {position}. {title}
+            {number}. {title}
           </p>
           {STATE_LABEL[state] && (
             <p className="font-body text-body-sm text-on-surface-variant">{STATE_LABEL[state]}</p>

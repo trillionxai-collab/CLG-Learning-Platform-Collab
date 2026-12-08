@@ -62,7 +62,7 @@ export default async function WatchLessonPage({
   );
   const lastPosition = progress.find((p) => p.lessonId === lesson.id)?.lastPosition ?? 0;
   const resumeAt = lastPosition >= lesson.durationSeconds - 5 ? 0 : lastPosition;
-  const lessonName = `${lesson.position}. ${lesson.title}`;
+  const lessonName = `${lesson.number}. ${lesson.title}`;
 
   const rowState = (l: LessonItem): LessonRowState => {
     if (l.id === lesson.id) return "current";
@@ -122,7 +122,7 @@ export default async function WatchLessonPage({
 
           <div className="flex flex-col gap-gutter-xs rounded-md bg-surface-container-low p-gutter-md">
             <p className="font-title text-title-sm tabular-nums text-on-surface">
-              Lesson {lesson.position} of {course.lessonCount}
+              Lesson {lesson.number} of {course.lessonCount}
             </p>
             {lesson.description && (
               <p className="max-w-prose text-pretty font-body text-body-md text-on-surface">
@@ -147,7 +147,7 @@ export default async function WatchLessonPage({
                   <LessonRow
                     key={l.id}
                     href={`/courses/${course.slug}/lessons/${l.id}`}
-                    position={l.position}
+                    number={l.number}
                     title={l.title}
                     durationSeconds={l.durationSeconds}
                     thumbnailPath={l.thumbnailPath}

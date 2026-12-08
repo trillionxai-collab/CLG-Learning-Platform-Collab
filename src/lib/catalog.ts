@@ -1,4 +1,5 @@
 import "server-only";
+import { numberLessons } from "@/lib/lesson-number";
 import { createServerClient } from "@/lib/supabase/server";
 
 /**
@@ -20,7 +21,8 @@ export type CourseSummary = {
 
 export type LessonItem = {
   id: string;
-  position: number;
+  /** 1-based place among the published lessons (see `numberLessons`), not the stored position. */
+  number: number;
   title: string;
   description: string;
   durationSeconds: number;
@@ -68,7 +70,7 @@ export async function listPublishedCourses(): Promise<CourseSummary[]> {
   }));
 }
 
-/** A published course with its published lessons by `position`, or null. */
+/** A published course with its published lessons by `position` (numbered 1, 2, 3...), or null. */
 export async function getPublishedCourse(slug: string): Promise<CourseDetails | null> {
   const supabase = await createServerClient();
   const { data, error } = await supabase
@@ -85,9 +87,9 @@ export async function getPublishedCourse(slug: string): Promise<CourseDetails | 
   if (error) throw new Error(`Could not load course: ${error.message}`);
   if (!data) return null;
 
-  const lessons = data.lessons.map((l) => ({
+  const lessons = numberLessons(data.lessons).map((l) => ({
     id: l.id,
-    position: l.position,
+    number: l.number,
     title: l.title,
     description: l.description,
     durationSeconds: l.duration_seconds,

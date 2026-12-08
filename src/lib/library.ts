@@ -1,4 +1,5 @@
 import "server-only";
+import { numberLessons } from "@/lib/lesson-number";
 import { courseProgress } from "@/lib/progress";
 import { createServerClient } from "@/lib/supabase/server";
 
@@ -105,8 +106,8 @@ export type SavedLesson = {
   id: string;
   courseSlug: string;
   title: string;
-  /** "Lesson 3 of Course title" parts. */
-  position: number;
+  /** "Lesson 3 of Course title" parts: the lesson's number among the course's published lessons. */
+  number: number;
   courseTitle: string;
   thumbnailPath: string | null;
   durationSeconds: number;
@@ -123,8 +124,8 @@ export async function getSavedItems(userId: string): Promise<SavedItem[]> {
     .select(
       `created_at,
        courses(id, slug, title, thumbnail_path, topic, status, lessons(duration_seconds, status)),
-       lessons(id, title, position, duration_seconds, thumbnail_path, is_free_preview, status,
-         courses(slug, title, thumbnail_path, status))`,
+       lessons(id, title, duration_seconds, thumbnail_path, is_free_preview, status,
+         courses(slug, title, thumbnail_path, status, lessons(id, position, status)))`,
     )
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
@@ -150,13 +151,15 @@ export async function getSavedItems(userId: string): Promise<SavedItem[]> {
     }
     const lesson = row.lessons;
     if (lesson && lesson.status === "published" && lesson.courses.status === "published") {
+      const published = lesson.courses.lessons.filter((l) => l.status === "published");
+      const number = numberLessons(published).find((l) => l.id === lesson.id)?.number ?? 1;
       return [
         {
           kind: "lesson",
           id: lesson.id,
           courseSlug: lesson.courses.slug,
           title: lesson.title,
-          position: lesson.position,
+          number,
           courseTitle: lesson.courses.title,
           thumbnailPath: lesson.thumbnail_path ?? lesson.courses.thumbnail_path,
           durationSeconds: lesson.duration_seconds,
@@ -206,7 +209,7 @@ export async function getProfileData(userId: string): Promise<ProfileData> {
     supabase.from("lesson_progress").select("seconds_watched").eq("user_id", userId),
     supabase
       .from("certificates")
-      .select("credential_id, issued_at, courses(title)")
+      .select("credential_id, issued_at, course_title")
       .eq("user_id", userId)
       .order("issued_at", { ascending: false }),
     supabase
@@ -226,7 +229,7 @@ export async function getProfileData(userId: string): Promise<ProfileData> {
     secondsWatched: progress.data.reduce((sum, p) => sum + p.seconds_watched, 0),
     certificates: certificates.data.map((c) => ({
       credentialId: c.credential_id,
-      courseTitle: c.courses?.title ?? "Course",
+      courseTitle: c.course_title,
       issuedAt: c.issued_at,
     })),
     purchases: purchases.data.map((p) => ({
@@ -248,7 +251,10 @@ export type CertificateDetails = {
   durationSeconds: number;
 };
 
-/** One of the learner's own certificates, or null (also for someone else's). */
+/**
+ * One of the learner's own certificates, or null (also for someone else's).
+ * Title, lesson count and duration are the snapshot taken when it was issued.
+ */
 export async function getOwnCertificate(
   userId: string,
   credentialId: string,
@@ -256,22 +262,19 @@ export async function getOwnCertificate(
   const supabase = await createServerClient();
   const { data, error } = await supabase
     .from("certificates")
-    .select(
-      "credential_id, name_on_certificate, issued_at, courses(title, lessons(duration_seconds, status))",
-    )
+    .select("credential_id, name_on_certificate, issued_at, course_title, lesson_count, duration_seconds")
     .eq("user_id", userId)
     .eq("credential_id", credentialId)
     .maybeSingle();
   if (error) throw new Error(`Could not load certificate: ${error.message}`);
   if (!data) return null;
 
-  const lessons = (data.courses?.lessons ?? []).filter((l) => l.status === "published");
   return {
     credentialId: data.credential_id,
     name: data.name_on_certificate,
     issuedAt: data.issued_at,
-    courseTitle: data.courses?.title ?? "Course",
-    lessonCount: lessons.length,
-    durationSeconds: lessons.reduce((sum, l) => sum + l.duration_seconds, 0),
+    courseTitle: data.course_title,
+    lessonCount: data.lesson_count,
+    durationSeconds: data.duration_seconds,
   };
 }
