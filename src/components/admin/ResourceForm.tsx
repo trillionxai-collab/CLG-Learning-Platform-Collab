@@ -35,7 +35,6 @@ export function ResourceForm({
   const [description, setDescription] = useState("");
   const [courseId, setCourseId] = useState(initialCourseId);
   const [lessonId, setLessonId] = useState(initialLessonId);
-  const [allowDownload, setAllowDownload] = useState(true);
   const [file, setFile] = useState<UploadedFile | null>(null);
   const [coverPath, setCoverPath] = useState<string | undefined>();
   const [busy, setBusy] = useState(0);
@@ -43,7 +42,7 @@ export function ResourceForm({
   const [saving, setSaving] = useState(false);
 
   const lessons = courses.find((c) => c.id === courseId)?.lessons ?? [];
-  const canSave = !!file && busy === 0 && !saving && title.trim().length > 0;
+  const canSave = !!file && busy === 0 && !saving && title.trim().length > 0 && courseId !== "";
   const trackBusy = (isBusy: boolean) => setBusy((n) => Math.max(0, n + (isBusy ? 1 : -1)));
 
   async function save(status: "draft" | "published") {
@@ -55,10 +54,9 @@ export function ResourceForm({
         title,
         type,
         description,
-        courseId: courseId || null,
-        lessonId: courseId && lessonId ? lessonId : null,
+        courseId,
+        lessonId: lessonId || null,
         status,
-        allowDownload,
         filePath: file.path,
         fileName: file.fileName,
         sizeBytes: file.sizeBytes,
@@ -127,7 +125,9 @@ export function ResourceForm({
           }}
           className={fieldClass}
         >
-          <option value="">Standalone (All Learners)</option>
+          <option value="" disabled>
+            Choose a course
+          </option>
           {courses.map((course) => (
             <option key={course.id} value={course.id}>
               {course.title}
@@ -165,22 +165,6 @@ export function ResourceForm({
         onCleared={() => setCoverPath(undefined)}
         onBusyChange={trackBusy}
       />
-
-      <label className="flex items-center justify-between gap-gutter-md rounded-md bg-surface-container-low p-gutter-md">
-        <span>
-          <span className="block font-title text-title-sm text-on-surface">Allow Offline Download</span>
-          <span className="block font-body text-body-sm text-on-surface-variant">
-            Learners can save this PDF, poster, or worksheet locally
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          checked={allowDownload}
-          onChange={(event) => setAllowDownload(event.target.checked)}
-          aria-label="Allow Offline Download"
-          className="h-5 w-5 accent-primary"
-        />
-      </label>
 
       <FileUploader
         label="Resource file"

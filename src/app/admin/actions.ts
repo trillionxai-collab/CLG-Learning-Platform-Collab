@@ -294,10 +294,9 @@ const resourceSchema = z.object({
   title: required(120),
   type: z.enum(["pdf", "poster", "worksheet", "audio"]),
   description: text(2000),
-  courseId: uuid.nullable(),
+  courseId: uuid,
   lessonId: uuid.nullish(),
   status,
-  allowDownload: z.boolean(),
   filePath: z.string().refine(isResourcePath, "Invalid file."),
   fileName: required(200),
   sizeBytes: z.number().int().positive(),
@@ -328,10 +327,9 @@ export async function saveResource(input: {
   title: string;
   type: "pdf" | "poster" | "worksheet" | "audio";
   description: string;
-  courseId: string | null;
+  courseId: string;
   lessonId?: string | null;
   status: "draft" | "published";
-  allowDownload: boolean;
   filePath: string;
   fileName: string;
   sizeBytes: number;
@@ -348,7 +346,7 @@ export async function saveResource(input: {
   if (actualSize === null) return fail("The file was not uploaded. Choose it again.");
   if (actualSize <= 0 || actualSize > MAX_RESOURCE_BYTES) return fail("File must be 1 GB or smaller");
 
-  const lessonId = data.courseId ? (data.lessonId ?? null) : null;
+  const lessonId = data.lessonId ?? null;
   if (lessonId) {
     const lesson = await db.from("lessons").select("course_id").eq("id", lessonId).maybeSingle();
     if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
@@ -362,7 +360,6 @@ export async function saveResource(input: {
     course_id: data.courseId,
     lesson_id: lessonId,
     status: data.status,
-    allow_download: data.allowDownload,
     file_path: data.filePath,
     file_name: data.fileName,
     size_bytes: actualSize,

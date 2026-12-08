@@ -64,9 +64,8 @@ describe("admin actions when the caller is not an admin", () => {
           title: "x",
           type: "pdf",
           description: "",
-          courseId: null,
+          courseId: ID,
           status: "published",
-          allowDownload: true,
           filePath: PATH,
           fileName: "x.pdf",
           sizeBytes: 10,
@@ -88,9 +87,8 @@ describe("saveResource", () => {
     title: "x",
     type: "pdf" as const,
     description: "",
-    courseId: null,
+    courseId: ID,
     status: "published" as const,
-    allowDownload: true,
     filePath: PATH,
     fileName: "x.pdf",
     sizeBytes: 10,
@@ -103,6 +101,14 @@ describe("saveResource", () => {
       ok: false,
       error: "File must be 1 GB or smaller",
     });
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("needs a course (standalone resources are not offered)", async () => {
+    requireAdmin.mockResolvedValue();
+    const { saveResource } = await import("@/app/admin/actions");
+    const result = await saveResource({ ...input, courseId: null as unknown as string });
+    expect(result.ok).toBe(false);
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 
@@ -134,7 +140,7 @@ describe("saveResource", () => {
       list: async () => ({ data: [{ name: `${ID}.pdf`, metadata: { size: 5 } }], error: null }),
       remove,
     };
-    const from = vi.fn((_name: string) => bucket);
+    const from = vi.fn<(name: string) => typeof bucket>(() => bucket);
     const table = {
       select: () => table,
       eq: () => table,
