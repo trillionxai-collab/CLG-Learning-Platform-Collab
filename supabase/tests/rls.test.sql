@@ -7,7 +7,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(166);
+select plan(174);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (as postgres)
@@ -49,8 +49,8 @@ insert into public.saved_items (user_id, course_id) values
   ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001');
 insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
   ('aaaaaaaa-0000-0000-0000-000000000002', 'order_test_b', 99900);
-insert into public.certificates (user_id, course_id, credential_id, name_on_certificate) values
-  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-B', 'Learner B');
+insert into public.certificates (user_id, course_id, credential_id, name_on_certificate, course_title, lesson_count, duration_seconds) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-B', 'Learner B', 'Published', 2, 600);
 
 -- Learner A owns one purchase row (created, not paid).
 insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
@@ -435,11 +435,41 @@ select results_eq(
   'a duplicate payment is recorded without a receipt number'
 );
 
+-- The browser confirms first (method unknown), the webhook follows with the
+-- real method: an existing method is kept, a missing one is filled in, and a
+-- different payment id changes nothing. Uses admin T's own order and removes it.
+insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
+  ('aaaaaaaa-0000-0000-0000-000000000003', 'order_test_m1', 99900);
+
+set local role service_role;
+select is(public.mark_purchase_paid('order_test_m1', 'pay_m1', null), 'paid', 'mark_purchase_paid: paid with an unknown method');
+select is(public.mark_purchase_paid('order_test_m1', 'pay_other', 'card'), 'already_recorded', 'mark_purchase_paid: replay with another payment id is already_recorded');
+reset role;
+select is(
+  (select method from public.purchases where razorpay_order_id = 'order_test_m1'),
+  null,
+  'mark_purchase_paid: a different payment id does not set the method'
+);
+
+set local role service_role;
+select is(public.mark_purchase_paid('order_test_m1', 'pay_m1', 'upi'), 'already_recorded', 'mark_purchase_paid: webhook replay is already_recorded');
+select is(public.mark_purchase_paid('order_test_m1', 'pay_m1', 'card'), 'already_recorded', 'mark_purchase_paid: second replay is already_recorded');
+reset role;
+select is(
+  (select method from public.purchases where razorpay_order_id = 'order_test_m1'),
+  'upi',
+  'mark_purchase_paid: the webhook fills in a missing method and a later one does not overwrite it'
+);
+delete from public.purchases where razorpay_order_id = 'order_test_m1';
+
 -- ---------------------------------------------------------------------------
 -- issue_certificate (as service_role)
 -- ---------------------------------------------------------------------------
 
 -- Course P has published lessons P1, P2 and draft P3. Learner A completes P1 only.
+update public.lessons set duration_seconds = 120 where id = '11111111-0000-0000-0000-000000000001';
+update public.lessons set duration_seconds = 300 where id = '11111111-0000-0000-0000-000000000002';
+update public.lessons set duration_seconds = 999 where id = '11111111-0000-0000-0000-000000000003';
 insert into public.lesson_progress (user_id, lesson_id, completed_at) values
   ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', now());
 
@@ -473,6 +503,26 @@ select is(
   1,
   'issue_certificate does not insert a second certificate'
 );
+
+-- The certificate keeps the title, lesson count and duration of the published
+-- lessons at issue time (the draft lesson is not counted), whatever happens
+-- to the course afterwards. Changes are put back at the end.
+select results_eq(
+  $$ select course_title, lesson_count, duration_seconds from public.certificates
+     where user_id = 'aaaaaaaa-0000-0000-0000-000000000001' and course_id = 'cccccccc-0000-0000-0000-000000000001' $$,
+  $$ values ('Published'::text, 2, 420) $$,
+  'issue_certificate snapshots course title, published lesson count and duration'
+);
+update public.courses set status = 'draft', title = 'Renamed' where id = 'cccccccc-0000-0000-0000-000000000001';
+update public.lessons set status = 'draft' where id = '11111111-0000-0000-0000-000000000002';
+select results_eq(
+  $$ select course_title, lesson_count, duration_seconds from public.certificates
+     where user_id = 'aaaaaaaa-0000-0000-0000-000000000001' and course_id = 'cccccccc-0000-0000-0000-000000000001' $$,
+  $$ values ('Published'::text, 2, 420) $$,
+  'the certificate snapshot survives unpublishing and renaming the course and unpublishing a lesson'
+);
+update public.courses set status = 'published', title = 'Published' where id = 'cccccccc-0000-0000-0000-000000000001';
+update public.lessons set status = 'published' where id = '11111111-0000-0000-0000-000000000002';
 insert into public.courses (id, slug, title, topic, status) values
   ('cccccccc-0000-0000-0000-000000000003', 'test-empty', 'Empty', 'Test', 'published');
 select is(
@@ -578,8 +628,8 @@ insert into public.purchases (user_id, razorpay_order_id, razorpay_payment_id, a
 insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
   ('aaaaaaaa-0000-0000-0000-000000000003', 'order_ov_t', 19900);
 
-insert into public.certificates (user_id, course_id, credential_id, name_on_certificate, issued_at) values
-  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-OV', 'Learner B', now() - interval '30 minutes');
+insert into public.certificates (user_id, course_id, credential_id, name_on_certificate, course_title, lesson_count, duration_seconds, issued_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-OV', 'Learner B', 'Published', 2, 600, now() - interval '30 minutes');
 
 select is(
   (select to_jsonb(s) from public.admin_overview_stats() s),

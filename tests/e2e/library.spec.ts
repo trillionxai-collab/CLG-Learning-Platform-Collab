@@ -312,13 +312,16 @@ test.describe("profile", () => {
 });
 
 test.describe("certificate", () => {
-  async function certificateFor(user: User): Promise<string> {
+  async function certificateFor(user: User, courseId = CALM_ID): Promise<string> {
     const credentialId = `CL-CERT-2026-T${Math.floor(Math.random() * 1e8)}`;
     const { error } = await db().from("certificates").insert({
       user_id: user.id,
-      course_id: CALM_ID,
+      course_id: courseId,
       credential_id: credentialId,
       name_on_certificate: "Anjali Sharma",
+      course_title: "Calm Mind",
+      lesson_count: 4,
+      duration_seconds: 3720,
     });
     if (error) throw error;
     return credentialId;
@@ -341,6 +344,17 @@ test.describe("certificate", () => {
     const missing = await other.goto("/certificates/CL-CERT-0000-000000");
     expect(missing?.status()).toBe(404);
     await other.close();
+  });
+
+  test("shows the issued title, lesson count and duration even when the course is no longer published", async ({ page }) => {
+    const owner = await learner(page);
+    // The seeded draft course is not readable by learners, like an unpublished one.
+    const credentialId = await certificateFor(owner, "c0000000-0000-0000-0000-000000000003");
+    await page.goto(`/certificates/${credentialId}`);
+    await expect(page.getByRole("heading", { name: "Calm Mind" }).first()).toBeVisible();
+    await expect(page.getByText("4 lessons • 1h 2m guided learning")).toBeVisible();
+    await page.goto("/profile");
+    await expect(page.getByText("Calm Mind")).toBeVisible();
   });
 
   test("Share Certificate copies the page URL", async ({ page, context }) => {

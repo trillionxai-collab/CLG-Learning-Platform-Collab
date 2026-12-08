@@ -202,6 +202,9 @@ test("the detail page shows the account, course progress, certificate and receip
     course_id: CALM_ID,
     credential_id: credential,
     name_on_certificate: name,
+    course_title: "Calm Mind",
+    lesson_count: 4,
+    duration_seconds: 0,
   });
   if (cert.error) throw cert.error;
   const receipt = `CL-E2E-${stamp()}`;

@@ -37,25 +37,34 @@ export type Database = {
       certificates: {
         Row: {
           course_id: string
+          course_title: string
           credential_id: string
+          duration_seconds: number
           id: string
           issued_at: string
+          lesson_count: number
           name_on_certificate: string
           user_id: string
         }
         Insert: {
           course_id: string
+          course_title: string
           credential_id: string
+          duration_seconds: number
           id?: string
           issued_at?: string
+          lesson_count: number
           name_on_certificate: string
           user_id: string
         }
         Update: {
           course_id?: string
+          course_title?: string
           credential_id?: string
+          duration_seconds?: number
           id?: string
           issued_at?: string
+          lesson_count?: number
           name_on_certificate?: string
           user_id?: string
         }
