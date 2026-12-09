@@ -51,6 +51,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Project region `bom1`
 - [ ] `NEXT_PUBLIC_*` variables are baked into the build, so changing one in Vercel needs a redeploy (a new build), not just a restart
 - [ ] Every variable from `.env.example` set for Production (`RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID` must be the same live key; `NEXT_PUBLIC_SITE_URL=https://learn.cannalogic.in`)
+- [ ] Services can be connected one at a time, Supabase first: each variable is checked only when it is used. Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) is enough for sign-in, Discover and the admin pages; Bunny (`BUNNY_LIBRARY_ID`, `BUNNY_API_KEY`, `BUNNY_TOKEN_KEY`) is needed for video upload, lesson playback and the sign-in guide video; Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) is needed for checkout and the payment webhook
 - [ ] `RAZORPAY_API_BASE` and `BUNNY_API_BASE` are **not** set in production (test-only overrides for local mock servers)
 - [ ] Node.js 22 (supabase-js needs 22+). `package.json` has `engines.node "22.x"`, which Vercel follows; confirm the project setting (Settings, Build and Deployment, Node.js Version) shows 22.x. Locally, `mise.toml` pins Node 22.22.2
 - [ ] Domain `learn.cannalogic.in` added, with a CNAME at GoDaddy

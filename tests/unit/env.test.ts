@@ -1,76 +1,105 @@
-import { describe, expect, it } from "vitest";
-import { parseEnv } from "@/lib/env";
-import { parsePublicEnv } from "@/lib/env.public";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { env } from "@/lib/env";
+import { publicEnv } from "@/lib/env.public";
 
-const publicVars = {
-  NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon",
-  NEXT_PUBLIC_GUIDE_VIDEO_ID: "v",
-  NEXT_PUBLIC_RAZORPAY_KEY_ID: "rk",
-  NEXT_PUBLIC_SITE_URL: "http://localhost:3000",
-};
+const names = [
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+  "NEXT_PUBLIC_GUIDE_VIDEO_ID",
+  "NEXT_PUBLIC_RAZORPAY_KEY_ID",
+  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
+  "NEXT_PUBLIC_SITE_URL",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "BUNNY_LIBRARY_ID",
+  "BUNNY_API_KEY",
+  "BUNNY_TOKEN_KEY",
+  "BUNNY_API_BASE",
+  "RAZORPAY_KEY_ID",
+  "RAZORPAY_KEY_SECRET",
+  "RAZORPAY_WEBHOOK_SECRET",
+  "RAZORPAY_API_BASE",
+];
 
-const serverVars = {
-  SUPABASE_SERVICE_ROLE_KEY: "service",
-  BUNNY_LIBRARY_ID: "1",
-  BUNNY_API_KEY: "k",
-  BUNNY_TOKEN_KEY: "t",
-  RAZORPAY_KEY_ID: "rk",
-  RAZORPAY_KEY_SECRET: "rs",
-  RAZORPAY_WEBHOOK_SECRET: "rw",
-};
+const saved: Record<string, string | undefined> = {};
 
-describe("parsePublicEnv (client-safe)", () => {
-  it("needs only NEXT_PUBLIC_* variables, no secrets", () => {
-    const parsed = parsePublicEnv(publicVars);
-    expect(parsed.NEXT_PUBLIC_RAZORPAY_KEY_ID).toBe("rk");
-    expect(parsed.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBeUndefined();
+beforeEach(() => {
+  for (const name of names) {
+    saved[name] = process.env[name];
+    delete process.env[name];
+  }
+  // Only Supabase is connected.
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
+});
+
+afterEach(() => {
+  for (const name of names) {
+    if (saved[name] === undefined) delete process.env[name];
+    else process.env[name] = saved[name];
+  }
+});
+
+describe("publicEnv (client-safe)", () => {
+  it("reads the Supabase variables when nothing else is set", () => {
+    expect(publicEnv.NEXT_PUBLIC_SUPABASE_URL).toBe("http://127.0.0.1:54321");
+    expect(publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY).toBe("anon");
   });
 
-  it("names every missing or empty public variable", () => {
-    expect(() =>
-      parsePublicEnv({
-        ...publicVars,
-        NEXT_PUBLIC_SUPABASE_URL: undefined,
-        NEXT_PUBLIC_RAZORPAY_KEY_ID: "",
-      }),
-    ).toThrow(/NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_RAZORPAY_KEY_ID/);
+  it("throws naming only the variable that is read and missing", () => {
+    expect(() => publicEnv.NEXT_PUBLIC_RAZORPAY_KEY_ID).toThrow(
+      "Missing environment variable NEXT_PUBLIC_RAZORPAY_KEY_ID. Copy .env.example to .env.local and fill it in.",
+    );
   });
 
-  it("treats empty guide video, site URL and Turnstile key as not set", () => {
-    const parsed = parsePublicEnv({
-      ...publicVars,
-      NEXT_PUBLIC_GUIDE_VIDEO_ID: "",
-      NEXT_PUBLIC_SITE_URL: "",
-      NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
-    });
-    expect(parsed.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
-    expect(parsed.NEXT_PUBLIC_SITE_URL).toBeUndefined();
-    expect(parsed.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBeUndefined();
-    expect(
-      parsePublicEnv({ ...publicVars, NEXT_PUBLIC_GUIDE_VIDEO_ID: undefined })
-        .NEXT_PUBLIC_GUIDE_VIDEO_ID,
-    ).toBeUndefined();
+  it("treats an empty required variable as missing", () => {
+    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "";
+    expect(() => publicEnv.NEXT_PUBLIC_RAZORPAY_KEY_ID).toThrow(
+      /NEXT_PUBLIC_RAZORPAY_KEY_ID/,
+    );
+  });
+
+  it("treats unset or empty guide video, site URL and Turnstile key as undefined", () => {
+    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
+    process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID = "";
+    process.env.NEXT_PUBLIC_SITE_URL = "";
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "";
+    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
+    expect(publicEnv.NEXT_PUBLIC_SITE_URL).toBeUndefined();
+    expect(publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBeUndefined();
+  });
+
+  it("returns an optional variable when it is set", () => {
+    process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID = "v";
+    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBe("v");
   });
 });
 
-describe("parseEnv (server-only)", () => {
-  const full = { ...publicVars, ...serverVars };
-
-  it("accepts a full set without the optional Turnstile key", () => {
-    expect(parseEnv(full).NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBeUndefined();
-    expect(parseEnv(full).RAZORPAY_KEY_SECRET).toBe("rs");
+describe("env (server-only)", () => {
+  it("reads the Supabase variables when no other service is configured", () => {
+    expect(env.SUPABASE_SERVICE_ROLE_KEY).toBe("service");
+    expect(env.NEXT_PUBLIC_SUPABASE_URL).toBe("http://127.0.0.1:54321");
   });
 
-  it("names every missing or empty server variable", () => {
-    expect(() =>
-      parseEnv({ ...full, BUNNY_API_KEY: undefined, RAZORPAY_KEY_SECRET: "" }),
-    ).toThrow(/BUNNY_API_KEY, RAZORPAY_KEY_SECRET/);
+  it.each(["BUNNY_API_KEY", "RAZORPAY_KEY_SECRET", "NEXT_PUBLIC_RAZORPAY_KEY_ID"] as const)(
+    "throws naming %s when it is read and missing",
+    (name) => {
+      expect(() => env[name]).toThrow(
+        `Missing environment variable ${name}. Copy .env.example to .env.local and fill it in.`,
+      );
+    },
+  );
+
+  it("reads a service's variables once they are set", () => {
+    process.env.RAZORPAY_KEY_SECRET = "rs";
+    expect(env.RAZORPAY_KEY_SECRET).toBe("rs");
   });
 
-  it("also requires the public variables", () => {
-    expect(() =>
-      parseEnv({ ...full, NEXT_PUBLIC_SUPABASE_ANON_KEY: undefined }),
-    ).toThrow(/NEXT_PUBLIC_SUPABASE_ANON_KEY/);
+  it("treats empty API base overrides as undefined", () => {
+    expect(env.BUNNY_API_BASE).toBeUndefined();
+    process.env.RAZORPAY_API_BASE = "";
+    expect(env.RAZORPAY_API_BASE).toBeUndefined();
+    process.env.RAZORPAY_API_BASE = "http://127.0.0.1:9999";
+    expect(env.RAZORPAY_API_BASE).toBe("http://127.0.0.1:9999");
   });
 });
