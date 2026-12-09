@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
@@ -31,13 +32,13 @@ export function AuthHeader({
 }) {
   return (
     <header className="flex flex-col items-center gap-gutter-sm text-center">
-      <div
-        className={`flex h-12 w-12 items-center justify-center rounded-full md:h-14 md:w-14 ${
-          brand ? "bg-primary text-on-primary" : "bg-primary-container text-on-primary-container"
-        }`}
-      >
-        <Icon name={icon} className="text-headline-md md:text-headline-lg" />
-      </div>
+      {brand ? (
+        <Image src="/logo-square.svg" alt="Cannalogic" width={617} height={400} priority className="h-auto w-40 md:w-48" />
+      ) : (
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-container text-on-primary-container md:h-14 md:w-14">
+          <Icon name={icon} className="text-headline-md md:text-headline-lg" />
+        </div>
+      )}
       <div className="flex flex-col gap-gutter-xs">
         {step && <span className="font-label text-label-md text-primary">{step}</span>}
         <h1 className="font-headline text-headline-md text-on-surface md:text-headline-lg">

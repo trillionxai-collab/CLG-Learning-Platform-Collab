@@ -17,9 +17,7 @@ export function LearnerShell({ viewer, children }: { viewer: Viewer; children: R
     <div className="flex min-h-screen flex-col bg-surface">
       <header className="sticky top-0 z-30 flex h-12 items-center gap-gutter-sm border-b border-outline-variant bg-surface px-gutter-md md:h-14 md:gap-gutter-md">
         <Link href="/" className="flex shrink-0 items-center gap-gutter-xs" aria-label="Cannalogic home">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-on-primary md:h-8 md:w-8">
-            <Icon name="eco" className="text-title-sm md:text-title-md" />
-          </span>
+          <Image src="/logo-mark.svg" alt="" width={32} height={32} priority className="h-7 w-7 md:h-8 md:w-8" />
           <span className="hidden font-headline text-headline-sm tracking-tight text-on-surface md:inline">
             Cannalogic
           </span>
