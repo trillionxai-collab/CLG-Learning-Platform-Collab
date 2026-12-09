@@ -373,7 +373,7 @@ export async function saveResource(input: {
     return { ok: true, id: row.id };
   }
 
-  const existing = await db.from("resources").select("file_path").eq("id", data.id).maybeSingle();
+  const existing = await db.from("resources").select("file_path, cover_path").eq("id", data.id).maybeSingle();
   if (existing.error) throw new Error(`Could not load resource: ${existing.error.message}`);
   if (!existing.data) return fail("Resource not found.");
 
@@ -385,8 +385,44 @@ export async function saveResource(input: {
     // The old file is no longer referenced. Failing to delete it only leaves an orphan.
     await db.storage.from("resources").remove([oldPath]);
   }
+  const oldCover = existing.data.cover_path;
+  if (data.coverPath && oldCover && oldCover !== data.coverPath && isThumbnailPath(oldCover)) {
+    // Same for a replaced cover image (thumbnails bucket).
+    await db.storage.from("thumbnails").remove([oldCover]);
+  }
   refreshContent();
   return { ok: true, id: data.id };
+}
+
+/**
+ * Deletes a resource: its file (`resources` bucket) and cover (`thumbnails`
+ * bucket) first, then the row. A storage error is logged and does not stop the
+ * delete (it only leaves an orphan object); paths that are not in the
+ * `{folder}/{uuid}.{ext}` shape are never passed to Storage.
+ */
+export async function deleteResource(id: string): Promise<Done | Failure> {
+  await requireAdmin();
+  if (!uuid.safeParse(id).success) return fail("Resource not found.");
+  const db = createAdminClient();
+
+  const resource = await db.from("resources").select("file_path, cover_path").eq("id", id).maybeSingle();
+  if (resource.error) throw new Error(`Could not load resource: ${resource.error.message}`);
+  if (!resource.data) return fail("Resource not found.");
+
+  const objects = [
+    { bucket: "resources", path: resource.data.file_path },
+    { bucket: "thumbnails", path: resource.data.cover_path },
+  ] as const;
+  for (const { bucket, path } of objects) {
+    if (!path || !isResourcePath(path)) continue;
+    const { error } = await db.storage.from(bucket).remove([path]);
+    if (error) console.error(`Could not delete ${bucket}/${path}: ${error.message}`);
+  }
+
+  const { error } = await db.from("resources").delete().eq("id", id);
+  if (error) throw new Error(`Could not delete resource: ${error.message}`);
+  refreshContent();
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------

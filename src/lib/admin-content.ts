@@ -144,6 +144,43 @@ export async function getCourseOptions(): Promise<CourseOption[]> {
   }));
 }
 
+export type AdminResource = {
+  id: string;
+  title: string;
+  type: "pdf" | "poster" | "worksheet" | "audio";
+  description: string;
+  courseId: string;
+  lessonId: string | null;
+  status: Status;
+  filePath: string;
+  fileName: string;
+  sizeBytes: number;
+};
+
+/** One resource for the edit form, or null when the id is unknown. */
+export async function getAdminResource(id: string): Promise<AdminResource | null> {
+  await requireAdmin();
+  const { data, error } = await createAdminClient()
+    .from("resources")
+    .select("id, title, type, description, course_id, lesson_id, status, file_path, file_name, size_bytes")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load resource: ${error.message}`);
+  if (!data) return null;
+  return {
+    id: data.id,
+    title: data.title,
+    type: data.type as AdminResource["type"],
+    description: data.description,
+    courseId: data.course_id ?? "", // "" for an old standalone resource: the form makes you pick a course
+    lessonId: data.lesson_id,
+    status: data.status as Status,
+    filePath: data.file_path,
+    fileName: data.file_name,
+    sizeBytes: data.size_bytes,
+  };
+}
+
 export type AdminLesson = {
   id: string;
   position: number;

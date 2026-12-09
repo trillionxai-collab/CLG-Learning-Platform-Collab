@@ -71,6 +71,7 @@ describe("admin actions when the caller is not an admin", () => {
           sizeBytes: 10,
         }),
     ],
+    ["deleteResource", async () => (await import("@/app/admin/actions")).deleteResource(ID)],
     ["setPublished", async () => (await import("@/app/admin/actions")).setPublished({ kind: "course", id: ID, status: "published" })],
   ];
 
@@ -154,5 +155,123 @@ describe("saveResource", () => {
     await expect(saveResource({ ...input, id: ID })).resolves.toEqual({ ok: true, id: ID });
     expect(remove).toHaveBeenCalledWith([oldPath]);
     expect(new Set(from.mock.calls.map((c) => c[0]))).toEqual(new Set(["resources"]));
+  });
+});
+
+describe("saveResource cover cleanup", () => {
+  const input = {
+    id: ID,
+    title: "x",
+    type: "pdf" as const,
+    description: "",
+    courseId: ID,
+    status: "published" as const,
+    filePath: PATH,
+    fileName: "x.pdf",
+    sizeBytes: 10,
+  };
+  const oldCover = "standalone/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.png";
+  const newCover = "standalone/cccccccc-cccc-4ccc-8ccc-cccccccccccc.png";
+
+  function setup(existingCover: string | null) {
+    requireAdmin.mockResolvedValue();
+    const removed: Record<string, string[]> = {};
+    const from = (name: string) => ({
+      list: async () => ({ data: [{ name: `${ID}.pdf`, metadata: { size: 5 } }], error: null }),
+      remove: async (paths: string[]) => {
+        removed[name] = [...(removed[name] ?? []), ...paths];
+        return { data: [], error: null };
+      },
+    });
+    const table = {
+      select: () => table,
+      eq: () => table,
+      update: () => table,
+      maybeSingle: async () => ({ data: { file_path: PATH, cover_path: existingCover }, error: null }),
+      then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
+    };
+    createAdminClient.mockReturnValue({ storage: { from }, from: () => table });
+    return removed;
+  }
+
+  it("deletes the old cover from the thumbnails bucket when a new one replaces it", async () => {
+    const removed = setup(oldCover);
+    const { saveResource } = await import("@/app/admin/actions");
+    await expect(saveResource({ ...input, coverPath: newCover })).resolves.toEqual({ ok: true, id: ID });
+    expect(removed).toEqual({ thumbnails: [oldCover] });
+  });
+
+  it("keeps the cover when none is given or the same one is sent again", async () => {
+    const removed = setup(oldCover);
+    const { saveResource } = await import("@/app/admin/actions");
+    await saveResource(input);
+    await saveResource({ ...input, coverPath: oldCover });
+    expect(removed).toEqual({});
+  });
+});
+
+describe("deleteResource", () => {
+  const FILE = `${ID}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.pdf`;
+  const COVER = `${ID}/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.png`;
+
+  function setup(row: { file_path: string; cover_path: string | null } | null, removeError?: string) {
+    requireAdmin.mockResolvedValue();
+    const events: string[] = [];
+    const from = (bucket: string) => ({
+      remove: async (paths: string[]) => {
+        events.push(`remove ${bucket} ${paths.join(",")}`);
+        return { data: [], error: removeError ? { message: removeError } : null };
+      },
+    });
+    const table = {
+      select: () => table,
+      delete: () => {
+        events.push("delete row");
+        return table;
+      },
+      eq: () => table,
+      maybeSingle: async () => ({ data: row, error: null }),
+      then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
+    };
+    createAdminClient.mockReturnValue({ storage: { from }, from: () => table });
+    return events;
+  }
+
+  it("refuses an id that is not a uuid before any query", async () => {
+    requireAdmin.mockResolvedValue();
+    const { deleteResource } = await import("@/app/admin/actions");
+    await expect(deleteResource("nope")).resolves.toEqual({ ok: false, error: "Resource not found." });
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("says not found for an unknown resource", async () => {
+    const events = setup(null);
+    const { deleteResource } = await import("@/app/admin/actions");
+    await expect(deleteResource(ID)).resolves.toEqual({ ok: false, error: "Resource not found." });
+    expect(events).toEqual([]);
+  });
+
+  it("deletes the file, the cover, then the row", async () => {
+    const events = setup({ file_path: FILE, cover_path: COVER });
+    const { deleteResource } = await import("@/app/admin/actions");
+    await expect(deleteResource(ID)).resolves.toEqual({ ok: true });
+    expect(events).toEqual([`remove resources ${FILE}`, `remove thumbnails ${COVER}`, "delete row"]);
+  });
+
+  it("skips a missing cover and any path that fails the shape check", async () => {
+    const events = setup({ file_path: "../escape.pdf", cover_path: null });
+    const { deleteResource } = await import("@/app/admin/actions");
+    await expect(deleteResource(ID)).resolves.toEqual({ ok: true });
+    expect(events).toEqual(["delete row"]);
+  });
+
+  it("still deletes the row when a storage delete fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const events = setup({ file_path: FILE, cover_path: COVER }, "storage down");
+    const { deleteResource } = await import("@/app/admin/actions");
+    await expect(deleteResource(ID)).resolves.toEqual({ ok: true });
+    expect(events).toContain("delete row");
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
   });
 });

@@ -1,0 +1,244 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { signIn } from "../helpers/auth";
+import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
+
+/**
+ * Edit and delete a resource (admin). Self-contained: it creates its own
+ * published course with one published video and one resource (file and cover
+ * made directly in local Storage), and removes them afterwards.
+ * Seed admin admin@test.local (password `password123`).
+ */
+
+const db = () => adminClient();
+const ADMIN = "admin@test.local";
+const RUN = randomUUID().slice(0, 8);
+const COURSE = `Resource Edit ${RUN}`;
+const TITLE = `Safety Sheet ${RUN}`;
+const NEW_TITLE = `Safety Sheet v2 ${RUN}`;
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+const pdf = (extra: string) => Buffer.from(`%PDF-1.4\n${extra}`);
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(90_000);
+
+let adminContext: BrowserContext;
+let page: Page;
+let learnerContext: BrowserContext;
+let learnerPage: Page;
+let learnerUser: { id: string; email: string; password: string };
+let courseId = "";
+let lessonId = "";
+let resourceId = "";
+let filePath = "";
+let coverPath = "";
+const created: { resources: string[]; thumbnails: string[] } = { resources: [], thumbnails: [] };
+
+async function exists(bucket: "resources" | "thumbnails", path: string): Promise<boolean> {
+  const slash = path.lastIndexOf("/");
+  const { data, error } = await db().storage.from(bucket).list(path.slice(0, slash), { search: path.slice(slash + 1) });
+  if (error) throw error;
+  return data.some((o) => o.name === path.slice(slash + 1));
+}
+
+async function resourceRow() {
+  const { data, error } = await db().from("resources").select("*").eq("id", resourceId).single();
+  if (error) throw error;
+  return data;
+}
+
+async function openLearnerResources() {
+  await learnerPage.goto(`/courses/${COURSE.toLowerCase().replaceAll(" ", "-")}/lessons/${lessonId}`);
+  await learnerPage.getByRole("tab", { name: /^Resources/ }).click();
+  return learnerPage.getByRole("list", { name: "Resources" });
+}
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(120_000); // the first page compiles on demand in dev
+  const course = await db()
+    .from("courses")
+    .insert({ slug: COURSE.toLowerCase().replaceAll(" ", "-"), title: COURSE, topic: "Test Topic", status: "published" })
+    .select("id")
+    .single();
+  if (course.error) throw course.error;
+  courseId = course.data.id;
+
+  const lesson = await db()
+    .from("lessons")
+    .insert({ course_id: courseId, title: "Only Level", position: 1, bunny_video_id: `e2e-${randomUUID()}`, status: "published", duration_seconds: 60 })
+    .select("id")
+    .single();
+  if (lesson.error) throw lesson.error;
+  lessonId = lesson.data.id;
+
+  filePath = `${courseId}/${randomUUID()}.pdf`;
+  coverPath = `${courseId}/${randomUUID()}.png`;
+  const file = await db().storage.from("resources").upload(filePath, pdf("original"), { contentType: "application/pdf" });
+  if (file.error) throw file.error;
+  const cover = await db().storage.from("thumbnails").upload(coverPath, PNG, { contentType: "image/png" });
+  if (cover.error) throw cover.error;
+  created.resources.push(filePath);
+  created.thumbnails.push(coverPath);
+
+  const resource = await db()
+    .from("resources")
+    .insert({
+      course_id: courseId,
+      title: TITLE,
+      type: "pdf",
+      description: "First version",
+      file_path: filePath,
+      file_name: "original.pdf",
+      size_bytes: 17,
+      cover_path: coverPath,
+      status: "published",
+    })
+    .select("id")
+    .single();
+  if (resource.error) throw resource.error;
+  resourceId = resource.data.id;
+
+  // Sign in once: repeated sign-ins hit local GoTrue rate limits.
+  adminContext = await browser.newContext();
+  page = await adminContext.newPage();
+  await signIn(page, ADMIN);
+
+  learnerUser = await createTestUser();
+  await grantAccess(learnerUser.id);
+  learnerContext = await browser.newContext();
+  learnerPage = await learnerContext.newPage();
+  await learnerPage.route(/(player|assets)\.mediadelivery\.net/, (route) =>
+    route.fulfill({ contentType: route.request().resourceType() === "script" ? "text/javascript" : "text/html", body: "" }),
+  );
+  await signIn(learnerPage, learnerUser.email, learnerUser.password);
+});
+
+test.afterAll(async () => {
+  await db().from("resources").delete().eq("course_id", courseId);
+  await db().from("courses").delete().eq("id", courseId); // lessons cascade
+  if (created.resources.length) await db().storage.from("resources").remove(created.resources);
+  if (created.thumbnails.length) await db().storage.from("thumbnails").remove(created.thumbnails);
+  await adminContext?.close();
+  await learnerContext?.close();
+  if (learnerUser) {
+    await revokeAccess(learnerUser.id);
+    await deleteUsersByEmail([learnerUser.email]);
+  }
+});
+
+test("the Resources tab links each row to its edit page", async () => {
+  await page.goto("/admin/content?tab=resources");
+  await page.getByRole("row").filter({ hasText: TITLE }).getByRole("link", { name: `Edit ${TITLE}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/content/resources/${resourceId}$`));
+  await expect(page.getByRole("heading", { name: "Edit Resource" })).toBeVisible();
+  await expect(page.getByLabel("Resource Title")).toHaveValue(TITLE);
+  await expect(page.getByLabel("Description")).toHaveValue("First version");
+  await expect(page.getByLabel("Assign to Topic / Course")).toHaveValue(courseId);
+  await expect(page.getByLabel("Status")).toHaveValue("published");
+  await expect(page.getByText("Current file: original.pdf")).toBeVisible();
+});
+
+test("an unknown or malformed id is a 404 and a learner is sent away", async () => {
+  expect((await page.goto(`/admin/content/resources/${randomUUID()}`))?.status()).toBe(404);
+  expect((await page.goto("/admin/content/resources/not-a-uuid"))?.status()).toBe(404);
+  // A learner is sent away from the admin area.
+  await learnerPage.goto(`/admin/content/resources/${resourceId}`);
+  await expect(learnerPage).not.toHaveURL(/\/admin/);
+  await expect(learnerPage.getByRole("heading", { name: "Edit Resource" })).toHaveCount(0);
+});
+
+test("editing the title shows it to learners and keeps the file and cover", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  await page.getByLabel("Resource Title").fill(NEW_TITLE);
+  await page.getByLabel("Description").fill("Second version");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+
+  const row = await resourceRow();
+  expect(row).toMatchObject({ title: NEW_TITLE, description: "Second version", file_path: filePath, file_name: "original.pdf", cover_path: coverPath, status: "published" });
+  expect(await exists("resources", filePath)).toBe(true);
+  expect(await exists("thumbnails", coverPath)).toBe(true);
+
+  const list = await openLearnerResources();
+  await expect(list).toContainText(NEW_TITLE);
+  await expect(list).not.toContainText(TITLE);
+});
+
+test("replacing the file deletes the old object", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  await page.getByLabel("Replace file").setInputFiles({ name: "replacement.pdf", mimeType: "application/pdf", buffer: pdf("replacement!") });
+  await expect(page.getByText("Upload complete (100%)")).toBeVisible();
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+
+  const row = await resourceRow();
+  expect(row.file_name).toBe("replacement.pdf");
+  expect(row.file_path).not.toBe(filePath);
+  expect(row.size_bytes).toBe(pdf("replacement!").length);
+  created.resources.push(row.file_path);
+  expect(await exists("resources", row.file_path)).toBe(true);
+  expect(await exists("resources", filePath)).toBe(false);
+  filePath = row.file_path;
+
+  await page.goto("/admin/content?tab=resources");
+  await expect(page.getByRole("row").filter({ hasText: NEW_TITLE })).toContainText("replacement.pdf");
+});
+
+test("replacing the cover deletes the old cover and keeps the file", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  await page.getByLabel("Replace Cover Preview").setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: PNG });
+  await expect(page.getByText("Upload complete (100%)")).toBeVisible();
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+
+  const row = await resourceRow();
+  expect(row.cover_path).not.toBe(coverPath);
+  created.thumbnails.push(row.cover_path!);
+  expect(await exists("thumbnails", row.cover_path!)).toBe(true);
+  expect(await exists("thumbnails", coverPath)).toBe(false);
+  expect(row.file_path).toBe(filePath);
+  expect(await exists("resources", filePath)).toBe(true);
+  coverPath = row.cover_path!;
+});
+
+test("unpublishing hides the resource from learners", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  await page.getByLabel("Status").selectOption("draft");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  expect((await resourceRow()).status).toBe("draft");
+
+  const list = await openLearnerResources();
+  await expect(list).toHaveCount(0);
+  await expect(learnerPage.getByText(NEW_TITLE)).toHaveCount(0);
+});
+
+test("deleting asks first, then removes the row, the file and the cover", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  await page.getByRole("button", { name: "Delete Resource" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete this resource?" });
+  await expect(dialog).toContainText(NEW_TITLE);
+
+  // Cancel changes nothing.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  expect((await resourceRow()).id).toBe(resourceId);
+
+  await page.getByRole("button", { name: "Delete Resource" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete resource" }).click();
+  await expect(page).toHaveURL(/\/admin\/content\?tab=resources/);
+  await expect(page.getByRole("row").filter({ hasText: NEW_TITLE })).toHaveCount(0);
+
+  const { data } = await db().from("resources").select("id").eq("id", resourceId);
+  expect(data).toEqual([]);
+  expect(await exists("resources", filePath)).toBe(false);
+  expect(await exists("thumbnails", coverPath)).toBe(false);
+
+  // Gone for learners and for the edit page.
+  await openLearnerResources();
+  await expect(learnerPage.getByText(NEW_TITLE)).toHaveCount(0);
+  expect((await page.goto(`/admin/content/resources/${resourceId}`))?.status()).toBe(404);
+});

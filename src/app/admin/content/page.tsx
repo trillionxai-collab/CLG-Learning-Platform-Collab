@@ -194,7 +194,7 @@ function CoursesTab({ courses }: { courses: Awaited<ReturnType<typeof getContent
 function ResourcesTab({ resources }: { resources: ResourceRow[] }) {
   if (resources.length === 0) return <Empty>No resources yet. Use Add Resource to upload a PDF, poster, worksheet or audio guide.</Empty>;
   return (
-    <Table label="Resources" head={["Resource", "Type", "Status", "Publish"]}>
+    <Table label="Resources" head={["Resource", "Type", "Status", "Publish", ""]}>
       {resources.map((r) => (
         <tr key={r.id}>
           <td className={td}>
@@ -210,6 +210,15 @@ function ResourcesTab({ resources }: { resources: ResourceRow[] }) {
           </td>
           <td className={td}>
             <PublishToggle kind="resource" id={r.id} title={r.title} status={r.status} />
+          </td>
+          <td className={td}>
+            <Link
+              href={`/admin/content/resources/${r.id}`}
+              aria-label={`Edit ${r.title}`}
+              className="inline-flex rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
+            >
+              <Icon name="edit" className="text-title-md" />
+            </Link>
           </td>
         </tr>
       ))}
