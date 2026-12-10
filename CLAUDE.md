@@ -14,7 +14,7 @@ Read `memory/` at the start of each session and keep it updated as you work:
 
 ## Stack and commands
 
-Next.js (App Router, `src/`, TypeScript) + Tailwind CSS v4 + Supabase (Postgres, Auth, Storage) + Bunny Stream + Razorpay. Next.js 16 uses `src/proxy.ts` (not `middleware.ts`). Design tokens from Stitch live in `src/app/globals.css` (`@theme`). Env vars are validated lazily in `src/lib/env.ts`; copy `.env.example` to `.env.local`.
+Next.js (App Router, `src/`, TypeScript) + Tailwind CSS v4 + Supabase (Postgres, Auth, Storage) + Cloudinary (lesson videos) + Razorpay. Next.js 16 uses `src/proxy.ts` (not `middleware.ts`). Design tokens from Stitch live in `src/app/globals.css` (`@theme`). Env vars are validated lazily in `src/lib/env.ts`; copy `.env.example` to `.env.local`.
 
 - `npm run dev`: dev server on http://localhost:3000
 - `npm test`: Vitest, `tests/unit` and `tests/integration`; `tests/unit/purchases.test.ts` and `tests/integration` talk to the local DB, so they need `supabase start` and `.env.local`
@@ -25,4 +25,4 @@ Next.js (App Router, `src/`, TypeScript) + Tailwind CSS v4 + Supabase (Postgres,
 
 ## Deploy
 
-Manual steps are in `docs/launch-checklist.md`. Migrations go to production with `supabase db push` against the linked project. Env vars: every name in `.env.example` is set in Vercel. `RAZORPAY_API_BASE` and `BUNNY_API_BASE` are test-only (local mock servers) and must never be set in production.
+Manual steps are in `docs/launch-checklist.md`. Migrations go to production with `supabase db push` against the linked project. Env vars: every name in `.env.example` is set in Vercel. `RAZORPAY_API_BASE` and `CLOUDINARY_API_BASE` are test-only (local mock servers) and must never be set in production.

@@ -68,7 +68,7 @@ test.beforeAll(async ({ browser }) => {
 
   const lesson = await db()
     .from("lessons")
-    .insert({ course_id: courseId, title: "Only Level", position: 1, bunny_video_id: `e2e-${randomUUID()}`, status: "published", duration_seconds: 60 })
+    .insert({ course_id: courseId, title: "Only Level", position: 1, video_public_id: `e2e/${randomUUID()}`, status: "published", duration_seconds: 60 })
     .select("id")
     .single();
   if (lesson.error) throw lesson.error;
@@ -110,9 +110,7 @@ test.beforeAll(async ({ browser }) => {
   await grantAccess(learnerUser.id);
   learnerContext = await browser.newContext();
   learnerPage = await learnerContext.newPage();
-  await learnerPage.route(/(player|assets)\.mediadelivery\.net/, (route) =>
-    route.fulfill({ contentType: route.request().resourceType() === "script" ? "text/javascript" : "text/html", body: "" }),
-  );
+  await learnerPage.route(/res\.cloudinary\.com/, (route) => route.fulfill({ contentType: "video/mp4", body: "" }));
   await signIn(learnerPage, learnerUser.email, learnerUser.password);
 });
 

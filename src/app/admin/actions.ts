@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin-auth";
-import { createVideo, deleteVideo, getVideo, signTusUpload } from "@/lib/bunny";
+import { deleteVideo, getVideo, newLessonPublicId, signVideoUpload, type SignedUpload } from "@/lib/cloudinary";
 import { isResourcePath, isThumbnailPath, nextFreeSlug, slugify } from "@/lib/content-utils";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -11,7 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * Admin content actions. Every one starts with `requireAdmin()` (the database
  * `is_admin()` check): a learner calling one directly gets an error and
  * nothing changes. None of them receives file bytes: the browser uploads
- * straight to Bunny and to Storage, then passes the resulting path or id here.
+ * straight to Cloudinary and to Storage, then passes the resulting path or id here.
  *
  * Expected problems come back as `{ ok: false, error }` (a thrown message
  * would be hidden in production builds); unexpected failures throw.
@@ -119,14 +119,15 @@ export async function saveCourse(input: {
 // ---------------------------------------------------------------------------
 
 /**
- * Step 1 of a video upload: creates the Bunny video and the draft lesson row
- * (last position + 1) and returns what the browser needs to upload straight
- * to Bunny with tus (signature valid for 24 hours).
+ * Step 1 of a video upload: creates the draft lesson row (last position + 1)
+ * with a new Cloudinary public id, and returns the signed fields the browser
+ * needs to upload straight to Cloudinary. Nothing exists on Cloudinary until
+ * the upload finishes, so a failed insert leaves nothing behind.
  */
 export async function createLessonUpload(input: {
   courseId: string;
   title: string;
-}): Promise<Done<{ lessonId: string; videoId: string; tus: { endpoint: string; headers: Record<string, string> } }> | Failure> {
+}): Promise<Done<{ lessonId: string; upload: SignedUpload }> | Failure> {
   await requireAdmin();
   const parsed = z.object({ courseId: uuid, title: required(120) }).safeParse(input);
   if (!parsed.success) return fail("Enter a video title.");
@@ -146,24 +147,34 @@ export async function createLessonUpload(input: {
     .maybeSingle();
   if (last.error) throw new Error(`Could not load lessons: ${last.error.message}`);
 
-  const videoId = await createVideo(title);
+  const publicId = newLessonPublicId();
   const { data, error } = await db
     .from("lessons")
     .insert({
       course_id: courseId,
       title,
-      bunny_video_id: videoId,
+      video_public_id: publicId,
       position: (last.data?.position ?? 0) + 1,
       status: "draft",
     })
     .select("id")
     .single();
-  if (error) {
-    await deleteVideo(videoId).catch(() => undefined); // do not leave an orphan video
-    throw new Error(`Could not create lesson: ${error.message}`);
-  }
+  if (error) throw new Error(`Could not create lesson: ${error.message}`);
   refreshContent();
-  return { ok: true, lessonId: data.id, videoId, tus: signTusUpload(videoId) };
+  return { ok: true, lessonId: data.id, upload: signVideoUpload(publicId) };
+}
+
+/**
+ * Fresh upload signature for a lesson whose upload stopped (Cloudinary only
+ * accepts a signature for an hour). The browser resumes from where it was.
+ */
+export async function resignLessonUpload(lessonId: string): Promise<Done<{ upload: SignedUpload }> | Failure> {
+  await requireAdmin();
+  if (!uuid.safeParse(lessonId).success) return fail("Lesson not found.");
+  const lesson = await createAdminClient().from("lessons").select("video_public_id").eq("id", lessonId).maybeSingle();
+  if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
+  if (!lesson.data) return fail("Lesson not found.");
+  return { ok: true, upload: signVideoUpload(lesson.data.video_public_id) };
 }
 
 type LessonChanges = {
@@ -176,14 +187,14 @@ type LessonChanges = {
 
 /**
  * The write behind `saveLesson` and the Publish switch. Becoming published
- * needs Bunny to have finished encoding (`encodeProgress === 100`), and
- * stores the duration from Bunny's `length`.
+ * needs the upload to be on Cloudinary with its 720p version ready, and
+ * stores the duration Cloudinary reports.
  */
 async function applyLessonChanges(id: string, changes: LessonChanges): Promise<Done | Failure> {
   const db = createAdminClient();
   const current = await db
     .from("lessons")
-    .select("status, bunny_video_id, is_free_preview")
+    .select("status, video_public_id, is_free_preview")
     .eq("id", id)
     .maybeSingle();
   if (current.error) throw new Error(`Could not load lesson: ${current.error.message}`);
@@ -193,12 +204,13 @@ async function applyLessonChanges(id: string, changes: LessonChanges): Promise<D
   if (changes.status === "published" && current.data.status !== "published") {
     let video: Awaited<ReturnType<typeof getVideo>>;
     try {
-      video = await getVideo(current.data.bunny_video_id);
+      video = await getVideo(current.data.video_public_id);
     } catch {
-      return fail("Could not check the video with Bunny. Try again.");
+      return fail("Could not check the video with Cloudinary. Try again.");
     }
-    if (video.encodeProgress !== 100) return fail(STILL_PROCESSING);
-    durationSeconds = Math.round(video.length);
+    // null: the upload never finished, so there is nothing to play yet.
+    if (!video?.ready) return fail(STILL_PROCESSING);
+    durationSeconds = video.durationSeconds;
   }
 
   const { error } = await db
@@ -268,17 +280,17 @@ export async function reorderLessons(input: { courseId: string; orderedIds: stri
   return { ok: true };
 }
 
-/** Deletes the Bunny video first, then the lesson row (so a failure never leaves a video nobody can find). */
+/** Deletes the Cloudinary video first, then the lesson row (so a failure never leaves a video nobody can find). */
 export async function deleteLesson(id: string): Promise<Done | Failure> {
   await requireAdmin();
   if (!uuid.safeParse(id).success) return fail("Lesson not found.");
   const db = createAdminClient();
 
-  const lesson = await db.from("lessons").select("bunny_video_id").eq("id", id).maybeSingle();
+  const lesson = await db.from("lessons").select("video_public_id").eq("id", id).maybeSingle();
   if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
   if (!lesson.data) return fail("Lesson not found.");
 
-  await deleteVideo(lesson.data.bunny_video_id);
+  await deleteVideo(lesson.data.video_public_id);
   const { error } = await db.from("lessons").delete().eq("id", id);
   if (error) throw new Error(`Could not delete lesson: ${error.message}`);
   refreshContent();

@@ -5,8 +5,8 @@ import { useState, useTransition } from "react";
 import { setPublished } from "@/app/admin/actions";
 
 /**
- * The Publish switch on a library row. Publishing a video needs Bunny to be
- * done encoding; the reason it was refused shows under the switch.
+ * The Publish switch on a library row. Publishing a video needs Cloudinary to
+ * have finished processing it; the reason it was refused shows under the switch.
  */
 export function PublishToggle({
   kind,

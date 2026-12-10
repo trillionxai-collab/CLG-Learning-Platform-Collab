@@ -1,20 +1,19 @@
-import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
 
 /**
  * Admin content: library (AD2), course videos (AD2d), upload video (AD2b) and
- * upload resource (AD2c). Bunny's HTTP API is a local mock (tests/e2e/bunny-mock.mjs,
- * reached through BUNNY_API_BASE) and the browser's tus upload to Bunny is faked
- * with page.route. Files for Supabase Storage go to the real local stack.
+ * upload resource (AD2c). Cloudinary is a local mock (tests/e2e/cloudinary-mock.mjs,
+ * reached through CLOUDINARY_API_BASE): the server's API calls and the browser's
+ * chunked upload both go there. Files for Supabase Storage go to the real local stack.
  * Seed admin admin@test.local (password `password123`).
  */
 
 const db = () => adminClient();
 const ADMIN = "admin@test.local";
 const COURSE = "Test Course";
-const BUNNY_CONTROL = "http://127.0.0.1:4011/__control";
+const CLOUDINARY_CONTROL = "http://127.0.0.1:4011/__control";
 const MB = 1024 * 1024;
 
 test.describe.configure({ mode: "serial" });
@@ -39,22 +38,25 @@ async function cleanCourses() {
   await db().from("courses").delete().in("id", ids);
 }
 
-async function setEncoding(videoId: string, encodeProgress: number, length: number) {
-  const res = await fetch(`${BUNNY_CONTROL}/${videoId}`, {
-    method: "POST",
-    body: JSON.stringify({ encodeProgress, length }),
-  });
+async function setVideo(publicId: string, state: { ready: boolean; duration: number }) {
+  const res = await fetch(`${CLOUDINARY_CONTROL}/${publicId}`, { method: "POST", body: JSON.stringify(state) });
   expect(res.ok).toBe(true);
 }
 
-async function bunnyState(videoId: string): Promise<{ exists: boolean; deleted: boolean }> {
-  return (await fetch(`${BUNNY_CONTROL}/${videoId}`)).json();
+async function videoState(publicId: string): Promise<{ exists: boolean; deleted: boolean; uploadIds: string[] }> {
+  return (await fetch(`${CLOUDINARY_CONTROL}/${publicId}`)).json();
+}
+
+/** Drops the next `count` chunk requests, like a lost connection. */
+async function failUploads(on: boolean) {
+  const res = await fetch(CLOUDINARY_CONTROL, { method: "POST", body: JSON.stringify({ failUploads: on }) });
+  expect(res.ok).toBe(true);
 }
 
 async function lessonByTitle(title: string) {
   const { data, error } = await db()
     .from("lessons")
-    .select("id, bunny_video_id, position, status, duration_seconds, is_free_preview")
+    .select("id, video_public_id, position, status, duration_seconds, is_free_preview")
     .eq("course_id", courseId)
     .eq("title", title)
     .single();
@@ -62,63 +64,9 @@ async function lessonByTitle(title: string) {
   return data;
 }
 
-type TusLog = { creations: Array<Record<string, string>>; patches: number };
-
-/** Plays Bunny's tus server in the browser. `dropFirstPatch` kills the first data request. */
-async function fakeBunnyTus(page: Page, opts: { dropFirstPatch?: boolean } = {}): Promise<TusLog> {
-  const log: TusLog = { creations: [], patches: 0 };
-  const offsets = new Map<string, number>();
-  const lengths = new Map<string, number>();
-  let dropped = false;
-  const cors = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "*",
-    "Access-Control-Allow-Methods": "POST, PATCH, HEAD, GET, DELETE, OPTIONS",
-    "Access-Control-Expose-Headers": "Location, Upload-Offset, Upload-Length, Tus-Resumable",
-    "Tus-Resumable": "1.0.0",
-  };
-
-  await page.route(/^https:\/\/video\.bunnycdn\.com\/tusupload/, async (route) => {
-    const request = route.request();
-    const method = request.method();
-    if (method === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-    if (method === "POST") {
-      const id = randomUUID();
-      offsets.set(id, 0);
-      lengths.set(id, Number(request.headers()["upload-length"] ?? 0));
-      log.creations.push(request.headers());
-      return route.fulfill({
-        status: 201,
-        headers: { ...cors, Location: `https://video.bunnycdn.com/tusupload/${id}` },
-      });
-    }
-    const id = new URL(request.url()).pathname.split("/").pop() ?? "";
-    if (method === "HEAD") {
-      return route.fulfill({
-        status: 200,
-        headers: { ...cors, "Upload-Offset": String(offsets.get(id) ?? 0), "Upload-Length": String(lengths.get(id) ?? 0) },
-      });
-    }
-    if (method === "PATCH") {
-      log.patches += 1;
-      if (opts.dropFirstPatch && !dropped) {
-        dropped = true;
-        return route.abort("connectionreset");
-      }
-      const offset = Number(request.headers()["upload-offset"] ?? 0) + (request.postDataBuffer()?.length ?? 0);
-      offsets.set(id, offset);
-      return route.fulfill({ status: 204, headers: { ...cors, "Upload-Offset": String(offset) } });
-    }
-    return route.fulfill({ status: 405, headers: cors });
-  });
-  return log;
-}
-
-/** Keeps the learner's watch page offline: no request to Bunny's player. */
+/** Keeps the learner's watch page offline: no request to Cloudinary's CDN. */
 async function stubPlayer(page: Page) {
-  await page.route(/(player|assets)\.mediadelivery\.net/, (route) =>
-    route.fulfill({ contentType: route.request().resourceType() === "script" ? "text/javascript" : "text/html", body: "" }),
-  );
+  await page.route(/^https:\/\/res\.cloudinary\.com\//, (route) => route.fulfill({ contentType: "video/mp4", body: "" }));
 }
 
 async function learnerSignedIn(browser: Browser) {
@@ -137,7 +85,7 @@ function courseRow(page: Page, title: string) {
 
 const VIDEO = { name: "level.mp4", mimeType: "video/mp4", buffer: Buffer.from("not really a video") };
 
-/** Fills AD2b up to the upload and waits until the tus upload is complete. */
+/** Fills AD2b up to the upload and waits until the chunked upload is complete. */
 async function uploadVideo(page: Page, title: string, opts: { freePreview?: boolean } = {}) {
   await page.getByLabel("Video Title").fill(title);
   await page.getByLabel("Description").fill(`About ${title}`);
@@ -216,31 +164,27 @@ test("a second course with the same title gets a unique slug", async ({ page }) 
   await db().from("courses").delete().eq("slug", "test-course-2");
 });
 
-test("publishing waits for Bunny to finish encoding, then shows the duration", async ({ page }) => {
+test("publishing waits for Cloudinary to finish processing, then shows the duration", async ({ page }) => {
   await signIn(page, ADMIN);
-  const tus = await fakeBunnyTus(page);
   await page.goto(`/admin/content/courses/${courseId}`);
   await page.getByRole("link", { name: "Add Video" }).click();
   await expect(page.getByRole("heading", { name: "Upload Video" })).toBeVisible();
 
   await uploadVideo(page, "Level 1", { freePreview: true });
 
-  // The browser sent Bunny's signed headers, for the video the server created.
+  // The browser uploaded straight to Cloudinary, under the id the server chose.
   const lesson1 = await lessonByTitle("Level 1");
-  expect(tus.creations).toHaveLength(1);
-  expect(tus.creations[0].videoid).toBe(lesson1.bunny_video_id);
-  expect(tus.creations[0].authorizationsignature).toMatch(/^[0-9a-f]{64}$/);
-  expect(tus.creations[0].authorizationexpire).toMatch(/^\d+$/);
-  expect(tus.creations[0].libraryid).toBeTruthy();
+  expect(lesson1.video_public_id).toMatch(/^learn\/lessons\/[0-9a-f-]{36}$/);
+  expect((await videoState(lesson1.video_public_id)).exists).toBe(true);
   expect(lesson1.status).toBe("draft");
   expect(lesson1.position).toBe(1);
 
-  await setEncoding(lesson1.bunny_video_id, 40, 765);
+  await setVideo(lesson1.video_public_id, { ready: false, duration: 765 });
   await page.getByRole("button", { name: "Publish Video" }).click();
   await expect(page.getByText("Video is still processing")).toBeVisible();
   expect((await lessonByTitle("Level 1")).status).toBe("draft");
 
-  await setEncoding(lesson1.bunny_video_id, 100, 765);
+  await setVideo(lesson1.video_public_id, { ready: true, duration: 765 });
   await page.getByRole("button", { name: "Publish Video" }).click();
   await expect(page.getByRole("heading", { name: "Manage Course Videos" })).toBeVisible();
 
@@ -255,15 +199,22 @@ test("publishing waits for Bunny to finish encoding, then shows the duration", a
 
 test("a dropped connection during a video upload resumes", async ({ page }) => {
   await signIn(page, ADMIN);
-  const tus = await fakeBunnyTus(page, { dropFirstPatch: true });
   await page.goto(`/admin/content/courses/${courseId}/lessons/new`);
-  await uploadVideo(page, "Level 2");
-  expect(tus.creations).toHaveLength(1); // one upload, continued
-  expect(tus.patches).toBeGreaterThanOrEqual(2); // dropped once, then sent
+  await failUploads(true); // the connection stays down through every retry
+  await page.getByLabel("Video Title").fill("Level 2");
+  await page.getByLabel("Description").fill("About Level 2");
+  await page.getByLabel("Video file").setInputFiles(VIDEO);
+  const resume = page.getByRole("button", { name: "Resume upload" });
+  await expect(resume).toBeVisible();
+  await expect(page.getByText("Paused at 0%")).toBeVisible();
+  await failUploads(false); // back online
+  await resume.click();
+  await expect(page.getByText("Upload complete (100%)")).toBeVisible();
 
   const lesson2 = await lessonByTitle("Level 2");
   expect(lesson2.position).toBe(2);
-  await setEncoding(lesson2.bunny_video_id, 100, 300);
+  expect((await videoState(lesson2.video_public_id)).uploadIds).toHaveLength(1); // one upload, continued
+  await setVideo(lesson2.video_public_id, { ready: true, duration: 300 });
   await page.getByRole("button", { name: "Save as Unpublished" }).click();
   await expect(page.getByRole("heading", { name: "Manage Course Videos" })).toBeVisible();
   const row = page.getByRole("listitem").filter({ hasText: "Level 2" });
@@ -410,18 +361,17 @@ test("a file over 1 GB is rejected in the browser", async ({ page }) => {
   expect(storage).toHaveLength(0);
 });
 
-test("deleting a lesson deletes its Bunny video and the row", async ({ page }) => {
+test("deleting a lesson deletes its Cloudinary video and the row", async ({ page }) => {
   await signIn(page, ADMIN);
   const lesson = await lessonByTitle("Level 2");
-  expect((await bunnyState(lesson.bunny_video_id)).exists).toBe(true);
+  expect((await videoState(lesson.video_public_id)).exists).toBe(true);
 
   await page.goto(`/admin/content/courses/${courseId}`);
   await page.getByRole("button", { name: "Delete Level 2" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete video" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "Level 2" })).toHaveCount(0);
 
-  const state = await bunnyState(lesson.bunny_video_id);
-  expect(state.deleted).toBe(true);
+  expect((await videoState(lesson.video_public_id)).deleted).toBe(true);
   const { data } = await db().from("lessons").select("id").eq("id", lesson.id);
   expect(data).toEqual([]);
 });

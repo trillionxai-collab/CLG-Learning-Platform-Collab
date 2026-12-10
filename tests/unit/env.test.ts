@@ -5,15 +5,16 @@ import { publicEnv } from "@/lib/env.public";
 const names = [
   "NEXT_PUBLIC_SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "NEXT_PUBLIC_GUIDE_VIDEO_ID",
+  "NEXT_PUBLIC_GUIDE_VIDEO_URL",
   "NEXT_PUBLIC_RAZORPAY_KEY_ID",
   "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
   "NEXT_PUBLIC_SITE_URL",
   "SUPABASE_SERVICE_ROLE_KEY",
-  "BUNNY_LIBRARY_ID",
-  "BUNNY_API_KEY",
-  "BUNNY_TOKEN_KEY",
-  "BUNNY_API_BASE",
+  "CLOUDINARY_CLOUD_NAME",
+  "CLOUDINARY_API_KEY",
+  "CLOUDINARY_API_SECRET",
+  "CLOUDINARY_AUTH_TOKEN_KEY",
+  "CLOUDINARY_API_BASE",
   "RAZORPAY_KEY_ID",
   "RAZORPAY_KEY_SECRET",
   "RAZORPAY_WEBHOOK_SECRET",
@@ -60,18 +61,18 @@ describe("publicEnv (client-safe)", () => {
   });
 
   it("treats unset or empty guide video, site URL and Turnstile key as undefined", () => {
-    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
-    process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID = "";
+    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_URL).toBeUndefined();
+    process.env.NEXT_PUBLIC_GUIDE_VIDEO_URL = "";
     process.env.NEXT_PUBLIC_SITE_URL = "";
     process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "";
-    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
+    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_URL).toBeUndefined();
     expect(publicEnv.NEXT_PUBLIC_SITE_URL).toBeUndefined();
     expect(publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBeUndefined();
   });
 
   it("returns an optional variable when it is set", () => {
-    process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID = "v";
-    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBe("v");
+    process.env.NEXT_PUBLIC_GUIDE_VIDEO_URL = "v";
+    expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_URL).toBe("v");
   });
 });
 
@@ -81,7 +82,7 @@ describe("env (server-only)", () => {
     expect(env.NEXT_PUBLIC_SUPABASE_URL).toBe("http://127.0.0.1:54321");
   });
 
-  it.each(["BUNNY_API_KEY", "RAZORPAY_KEY_SECRET", "NEXT_PUBLIC_RAZORPAY_KEY_ID"] as const)(
+  it.each(["CLOUDINARY_API_SECRET", "RAZORPAY_KEY_SECRET", "NEXT_PUBLIC_RAZORPAY_KEY_ID"] as const)(
     "throws naming %s when it is read and missing",
     (name) => {
       expect(() => env[name]).toThrow(
@@ -96,7 +97,8 @@ describe("env (server-only)", () => {
   });
 
   it("treats empty API base overrides as undefined", () => {
-    expect(env.BUNNY_API_BASE).toBeUndefined();
+    expect(env.CLOUDINARY_API_BASE).toBeUndefined();
+    expect(env.CLOUDINARY_AUTH_TOKEN_KEY).toBeUndefined();
     process.env.RAZORPAY_API_BASE = "";
     expect(env.RAZORPAY_API_BASE).toBeUndefined();
     process.env.RAZORPAY_API_BASE = "http://127.0.0.1:9999";

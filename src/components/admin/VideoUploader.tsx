@@ -2,26 +2,27 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { Upload } from "tus-js-client";
-import { createLessonUpload, saveLesson } from "@/app/admin/actions";
+import { createLessonUpload, resignLessonUpload, saveLesson } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { FileUploader } from "@/components/admin/FileUploader";
 import { Icon } from "@/components/ui/Icon";
+import type { SignedUpload } from "@/lib/cloudinary";
+import { createChunkedUpload } from "@/lib/cloudinary-upload";
 import { formatBytes } from "@/lib/format";
 
 type Phase = "idle" | "uploading" | "interrupted" | "done";
 
 /**
- * AD2b: the new-video form. Choosing the video asks the server for a Bunny
- * video and a signed upload (`createLessonUpload`), then sends the file
- * straight to Bunny with tus; the server never sees the bytes. A dropped
- * connection is retried automatically and, if it stays down, "Resume upload"
- * (or the browser coming back online) continues the same upload from where
- * Bunny stopped.
+ * AD2b: the new-video form. Choosing the video asks the server for the draft
+ * lesson and a signed upload (`createLessonUpload`), then sends the file
+ * straight to Cloudinary in 6 MB chunks; the server never sees the bytes. A
+ * dropped connection is retried automatically and, if it stays down, "Resume
+ * upload" (or the browser coming back online) gets a fresh signature
+ * (`resignLessonUpload`) and continues from the first chunk not yet sent.
  */
 export function VideoUploader({ courseId, courseTitle }: { courseId: string; courseTitle: string }) {
   const router = useRouter();
-  const upload = useRef<Upload | null>(null);
+  const upload = useRef<ReturnType<typeof createChunkedUpload> | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [freePreview, setFreePreview] = useState(false);
@@ -37,16 +38,40 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
   // When the network comes back, carry on with an interrupted upload.
   useEffect(() => {
     const resume = () => {
-      if (phase === "interrupted") resumeUpload();
+      if (phase === "interrupted") void resumeUpload();
     };
     window.addEventListener("online", resume);
     return () => window.removeEventListener("online", resume);
   });
 
-  function resumeUpload() {
+  // Sends the file (or the rest of it) and shows how it ended.
+  async function send(signed: SignedUpload) {
+    try {
+      await upload.current?.start(signed);
+      setPercent(100);
+      setPhase("done");
+    } catch (e) {
+      setPhase("interrupted");
+      setError(`Upload interrupted: ${e instanceof Error ? e.message : "network error"}`);
+    }
+  }
+
+  async function resumeUpload() {
+    if (!lessonId) return;
     setError("");
     setPhase("uploading");
-    upload.current?.start(); // continues the same tus upload from Bunny's offset
+    let signed: Awaited<ReturnType<typeof resignLessonUpload>>;
+    try {
+      signed = await resignLessonUpload(lessonId);
+    } catch {
+      signed = { ok: false, error: "network error" };
+    }
+    if (!signed.ok) {
+      setPhase("interrupted");
+      setError(`Upload interrupted: ${signed.error}`);
+      return;
+    }
+    await send(signed.upload);
   }
 
   async function choose(chosen: File | undefined) {
@@ -73,27 +98,8 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
     }
     setLessonId(created.lessonId);
 
-    const { Upload } = await import("tus-js-client");
-    const tus = new Upload(chosen, {
-      endpoint: created.tus.endpoint,
-      headers: created.tus.headers,
-      metadata: { filetype: chosen.type || "video/mp4", title: title.trim() },
-      // Our own fingerprint would only matter after a page reload, where the
-      // lesson row above is new anyway: never resume another video's upload.
-      storeFingerprintForResuming: false,
-      retryDelays: [0, 1000, 3000, 5000, 10000],
-      onProgress: (sent, total) => setPercent(Math.round((sent / total) * 100)),
-      onError: (e) => {
-        setPhase("interrupted");
-        setError(`Upload interrupted: ${e.message}`);
-      },
-      onSuccess: () => {
-        setPercent(100);
-        setPhase("done");
-      },
-    });
-    upload.current = tus;
-    tus.start();
+    upload.current = createChunkedUpload(chosen, { onProgress: setPercent });
+    await send(created.upload);
   }
 
   async function save(status: "draft" | "published") {
@@ -188,7 +194,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
             {phase === "interrupted" && (
               <button
                 type="button"
-                onClick={resumeUpload}
+                onClick={() => void resumeUpload()}
                 className="rounded-full border border-outline-variant px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container"
               >
                 Resume upload

@@ -4,8 +4,8 @@ import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
 
 /**
- * Watch lesson. The Bunny embed is never really loaded: its host is stubbed,
- * and the tests assert on the iframe `src` only. Progress rules are covered by
+ * Watch lesson. The Cloudinary video is never really loaded: its host is
+ * stubbed, and the tests assert on the video `src` only. Progress rules are covered by
  * tests/integration/progress-store.test.ts.
  */
 
@@ -13,17 +13,15 @@ const db = () => adminClient();
 const VIJAYA_ID = "c0000000-0000-0000-0000-000000000001";
 
 async function lessonUrl(position: number): Promise<{ url: string; id: string; videoId: string }> {
-  const videoId = `seed-video-1-${position}`;
-  const { data, error } = await db().from("lessons").select("id").eq("bunny_video_id", videoId).single();
+  const videoId = `seed/lesson-1-${position}`;
+  const { data, error } = await db().from("lessons").select("id").eq("video_public_id", videoId).single();
   if (error) throw error;
   return { url: `/courses/vijaya-basics/lessons/${data.id}`, id: data.id, videoId };
 }
 
-/** Keeps the page offline: no request to Bunny's player or Player.js. */
-async function stubBunny(page: Page) {
-  await page.route(/(player|assets)\.mediadelivery\.net/, (route) =>
-    route.fulfill({ contentType: route.request().resourceType() === "script" ? "text/javascript" : "text/html", body: "" }),
-  );
+/** Keeps the page offline: no request reaches Cloudinary. */
+async function stubCloudinary(page: Page) {
+  await page.route(/res\.cloudinary\.com/, (route) => route.fulfill({ contentType: "video/mp4", body: "" }));
 }
 
 /** A signed-in learner, with or without platform access; cleaned up after the test. */
@@ -34,7 +32,7 @@ async function learner(page: Page, access: boolean, cleanup: Array<() => Promise
     await revokeAccess(user.id);
     await deleteUsersByEmail([user.email]);
   });
-  await stubBunny(page);
+  await stubCloudinary(page);
   await signIn(page, user.email);
   return user;
 }
@@ -45,16 +43,15 @@ test.describe("watch lesson", () => {
     for (const fn of cleanup.splice(0)) await fn();
   });
 
-  test("a locked lesson shows the unlock modal and leaks no embed URL", async ({ page }) => {
+  test("a locked lesson shows the unlock modal and leaks no video URL", async ({ page }) => {
     await learner(page, false, cleanup);
     const lesson = await lessonUrl(2);
 
     const response = await page.goto(lesson.url);
     const html = (await response?.text()) ?? "";
-    expect(html).not.toContain("player.mediadelivery.net/embed");
-    expect(html).not.toContain("token=");
+    expect(html).not.toContain("res.cloudinary.com");
     expect(html).not.toContain(lesson.videoId);
-    await expect(page.locator("iframe")).toHaveCount(0);
+    await expect(page.locator("video")).toHaveCount(0);
 
     const modal = page.getByRole("dialog", { name: "Platform Access Required" });
     await expect(modal).toBeVisible();
@@ -63,20 +60,20 @@ test.describe("watch lesson", () => {
     await modal.getByRole("button", { name: "Cancel" }).click();
     await expect(modal).toBeHidden();
     // Still no player behind it.
-    await expect(page.locator("iframe")).toHaveCount(0);
+    await expect(page.locator("video")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "2. Vijaya in Ayurvedic texts" })).toBeVisible();
   });
 
-  test("the free preview plays with a signed embed", async ({ page }) => {
+  test("the free preview plays with a signed video URL", async ({ page }) => {
     await learner(page, false, cleanup);
     const lesson = await lessonUrl(1);
 
     await page.goto(lesson.url);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    const src = await page.locator("iframe").getAttribute("src");
-    expect(src).toMatch(/^https:\/\/player\.mediadelivery\.net\/embed\/local\/seed-video-1-1\?/);
-    expect(src).toMatch(/[?&]token=[0-9a-f]{64}(&|$)/);
-    expect(src).toMatch(/[?&]expires=\d{10}(&|$)/);
+    const src = await page.locator("video").getAttribute("src");
+    expect(src).toMatch(
+      /^https:\/\/res\.cloudinary\.com\/local\/video\/authenticated\/s--[^/]+--\/c_limit,h_720,w_1280,q_auto,vc_h264\/.*seed\/lesson-1-1\.mp4$/,
+    );
 
     // The playlist marks what is open and what is locked.
     const playlist = page.getByRole("list", { name: "Lessons" });
@@ -91,13 +88,13 @@ test.describe("watch lesson", () => {
 
     await page.goto(lesson.url);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.locator("iframe")).toHaveAttribute("src", /embed\/local\/seed-video-1-3\?token=/);
+    await expect(page.locator("video")).toHaveAttribute("src", /seed\/lesson-1-3\.mp4$/);
     await expect(page.getByRole("list", { name: "Lessons" }).getByText("Locked")).toHaveCount(0);
   });
 
   test("unknown and draft lessons are not found", async ({ page }) => {
     await learner(page, true, cleanup);
-    const { data } = await db().from("lessons").select("id").eq("bunny_video_id", "seed-video-3-1").single();
+    const { data } = await db().from("lessons").select("id").eq("video_public_id", "seed/lesson-3-1").single();
     for (const id of ["99999999-9999-9999-9999-999999999999", "nope", data?.id]) {
       const response = await page.goto(`/courses/vijaya-basics/lessons/${id}`);
       expect(response?.status(), String(id)).toBe(404);
