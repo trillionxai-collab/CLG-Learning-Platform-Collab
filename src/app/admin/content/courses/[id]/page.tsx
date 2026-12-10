@@ -82,8 +82,11 @@ export default async function ManageCourseVideosPage({
         </div>
       </section>
 
+      {/* Remount (fresh local order) when a lesson is added or removed, but not
+          after a reorder: the list already shows that order, and remounting
+          would wipe the "Order saved" message. */}
       <LessonList
-        key={course.lessons.map((l) => `${l.id}:${l.position}`).join()}
+        key={course.lessons.map((l) => l.id).sort().join()}
         courseId={course.id}
         lessons={course.lessons}
         editId={editId}
