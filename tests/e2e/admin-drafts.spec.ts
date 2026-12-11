@@ -180,6 +180,7 @@ test("Cancel with changes asks first", async () => {
 
 test("the resource form restores after a refresh", async () => {
   await page.goto(`/admin/content/resources/${resourceId}`);
+  await page.waitForLoadState("networkidle"); // typing before hydration can be lost
   await page.getByLabel("Description").fill("Draft text");
   await page.getByRole("radiogroup", { name: "Resource Type" }).getByRole("radio", { name: "Worksheet" }).click();
   await page.getByRole("switch", { name: "Allow Offline Download" }).click();

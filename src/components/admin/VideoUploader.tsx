@@ -17,6 +17,7 @@ import { Icon } from "@/components/ui/Icon";
 import type { LessonResource } from "@/lib/admin-content";
 import { formatClock } from "@/lib/format";
 import type { PendingImage } from "@/lib/image-crop";
+import { startBunnyUpload } from "@/lib/bunny-tus";
 import { saveWithImage } from "@/lib/thumbnail-upload";
 
 type Phase = "idle" | "uploading" | "interrupted" | "done";
@@ -155,27 +156,17 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
     }
     setLessonId(created.lessonId);
 
-    const { Upload } = await import("tus-js-client");
-    const tus = new Upload(chosen, {
-      endpoint: created.tus.endpoint,
-      headers: created.tus.headers,
-      metadata: { filetype: chosen.type || "video/mp4", title: title.trim() },
-      // Our own fingerprint would only matter after a page reload, where the
-      // lesson row above is new anyway: never resume another video's upload.
-      storeFingerprintForResuming: false,
-      retryDelays: [0, 1000, 3000, 5000, 10000],
-      onProgress: (sent, total) => setPercent(Math.round((sent / total) * 100)),
-      onError: (e) => {
+    upload.current = await startBunnyUpload(chosen, title.trim(), created.tus, {
+      progress: setPercent,
+      error: (message) => {
         setPhase("interrupted");
-        setError(`Upload interrupted: ${e.message}`);
+        setError(`Upload interrupted: ${message}`);
       },
-      onSuccess: () => {
+      success: () => {
         setPercent(100);
         setPhase("done");
       },
     });
-    upload.current = tus;
-    tus.start();
   }
 
   async function save(status: "draft" | "published") {

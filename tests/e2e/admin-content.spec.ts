@@ -512,6 +512,36 @@ test("a file over 1 GB is rejected in the browser", async ({ page }) => {
   expect(storage).toHaveLength(0);
 });
 
+test("a lesson's video file can be replaced from the course page", async ({ page }) => {
+  await signIn(page, ADMIN);
+  const tus = await fakeBunnyTus(page);
+  const before = await lessonByTitle("Level 1");
+  await page.goto(`/admin/content/courses/${courseId}`);
+  await page.getByRole("button", { name: "Edit Level 1" }).click();
+  const videoFile = page.getByRole("group", { name: "Video file" });
+  await expect(videoFile).toContainText("Video ready • 12:45");
+
+  await videoFile.getByRole("button", { name: "Replace video" }).click();
+  await videoFile.getByLabel("Video file").setInputFiles(VIDEO);
+  await expect(videoFile).toContainText("New video uploaded");
+  expect(tus.creations).toHaveLength(1);
+
+  const after = await lessonByTitle("Level 1");
+  expect(after.bunny_video_id).not.toBe(before.bunny_video_id);
+  expect(tus.creations[0].videoid).toBe(after.bunny_video_id);
+  expect(after.status).toBe("draft"); // published again once Bunny has processed it
+  expect((await bunnyState(before.bunny_video_id)).deleted).toBe(true);
+  await expect(page.getByLabel("Status", { exact: true })).toHaveValue("draft");
+
+  // Publish it again once Bunny is done: the new length is stored.
+  await setEncoding(after.bunny_video_id, 100, 300);
+  await page.getByLabel("Status", { exact: true }).selectOption("published");
+  await page.getByRole("button", { name: "Save Video" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Level 1" })).toContainText("5:00");
+  const saved = await lessonByTitle("Level 1");
+  expect(saved).toMatchObject({ status: "published", duration_seconds: 300 });
+});
+
 test("deleting a lesson deletes its Bunny video and the row", async ({ page }) => {
   await signIn(page, ADMIN);
   const lesson = await lessonByTitle("Level 2");

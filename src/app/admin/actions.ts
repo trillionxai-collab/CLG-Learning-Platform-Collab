@@ -570,6 +570,96 @@ export async function setFreePreview(input: { courseId: string; lessonId: string
   return { ok: true };
 }
 
+// ---------------------------------------------------------------------------
+// A lesson's video file (add a missing one, or replace it)
+// ---------------------------------------------------------------------------
+
+/** A Bunny video id (a GUID in practice). */
+const bunnyVideoId = z.string().regex(/^[\w-]{1,64}$/);
+
+/** Where Bunny is with a lesson's current video, for the editor. */
+export async function lessonVideoInfo(
+  lessonId: string,
+): Promise<Done<{ encodeProgress: number; length: number }> | Failure> {
+  await requireAdmin();
+  if (!uuid.safeParse(lessonId).success) return fail("Lesson not found.");
+  const lesson = await createAdminClient().from("lessons").select("bunny_video_id").eq("id", lessonId).maybeSingle();
+  if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
+  if (!lesson.data) return fail("Lesson not found.");
+  try {
+    const video = await getVideo(lesson.data.bunny_video_id);
+    return { ok: true, ...video };
+  } catch {
+    return fail("Could not check the video with Bunny.");
+  }
+}
+
+/**
+ * Starts uploading a new file for an existing lesson: a new Bunny video and a
+ * signed tus upload. The lesson keeps its current video until
+ * `finishVideoReplacement`, so learners never see a half-uploaded file.
+ */
+export async function startVideoReplacement(
+  lessonId: string,
+): Promise<Done<{ videoId: string; tus: { endpoint: string; headers: Record<string, string> } }> | Failure> {
+  await requireAdmin();
+  if (!uuid.safeParse(lessonId).success) return fail("Lesson not found.");
+  const lesson = await createAdminClient().from("lessons").select("title").eq("id", lessonId).maybeSingle();
+  if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
+  if (!lesson.data) return fail("Lesson not found.");
+  const videoId = await createVideo(lesson.data.title);
+  return { ok: true, videoId, tus: signTusUpload(videoId) };
+}
+
+/**
+ * After the upload: the lesson points at the new video and the old one is
+ * deleted from Bunny. The lesson becomes Unpublished, because the new file is
+ * still processing; publishing it again checks Bunny and stores the length.
+ */
+export async function finishVideoReplacement(input: {
+  lessonId: string;
+  videoId: string;
+}): Promise<Done<{ unpublished: boolean }> | Failure> {
+  await requireAdmin();
+  const parsed = z.object({ lessonId: uuid, videoId: bunnyVideoId }).safeParse(input);
+  if (!parsed.success) return fail("Could not replace the video.");
+  const { lessonId, videoId } = parsed.data;
+  const db = createAdminClient();
+
+  const lesson = await db.from("lessons").select("bunny_video_id, status").eq("id", lessonId).maybeSingle();
+  if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
+  if (!lesson.data) return fail("Lesson not found.");
+  try {
+    await getVideo(videoId); // it must be a video of our library
+  } catch {
+    return fail("Could not find the uploaded video on Bunny. Try again.");
+  }
+
+  const { error } = await db
+    .from("lessons")
+    .update({ bunny_video_id: videoId, duration_seconds: 0, status: "draft" })
+    .eq("id", lessonId);
+  if (error) throw new Error(`Could not replace the video: ${error.message}`);
+  const old = lesson.data.bunny_video_id;
+  if (old !== videoId) {
+    await deleteVideo(old).catch((e: unknown) => console.error(`Could not delete old Bunny video ${old}`, e));
+  }
+  refreshContent();
+  return { ok: true, unpublished: lesson.data.status === "published" };
+}
+
+/** Deletes an upload that was abandoned (editor cancelled), unless a lesson uses it. */
+export async function discardVideoUpload(videoId: string): Promise<Done | Failure> {
+  await requireAdmin();
+  if (!bunnyVideoId.safeParse(videoId).success) return fail("Could not discard the upload.");
+  const used = await createAdminClient().from("lessons").select("id").eq("bunny_video_id", videoId).limit(1);
+  if (used.error) throw new Error(`Could not check the video: ${used.error.message}`);
+  if (used.data.length === 0) {
+    await deleteVideo(videoId).catch((e: unknown) => console.error(`Could not delete Bunny video ${videoId}`, e));
+  }
+  return { ok: true };
+}
+
 /** AD2b's "Lesson Resources" list, refreshed after "+ Attach Resource" in another tab. */
 export async function lessonResources(lessonId: string): Promise<LessonResource[]> {
   await requireAdmin();

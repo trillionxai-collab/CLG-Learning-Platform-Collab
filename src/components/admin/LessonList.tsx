@@ -7,6 +7,7 @@ import { deleteLesson, saveLesson, setFreePreview } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { DiscardConfirm, DraftChip, DraftNotice } from "@/components/admin/DraftNotice";
 import { ImagePicker } from "@/components/admin/ImagePicker";
+import { LessonVideoFile } from "@/components/admin/LessonVideoFile";
 import { isStale, useDraft } from "@/components/admin/useDraft";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
@@ -125,6 +126,14 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
           <option value="published">Published</option>
         </select>
       </Field>
+      <LessonVideoFile
+        lessonId={lesson.id}
+        title={lesson.title}
+        onReplaced={(unpublished) => {
+          if (unpublished) setStatus("draft");
+          router.refresh();
+        }}
+      />
       <ImagePicker label="Thumbnail" current={lesson.thumbnail} pending={image} onChange={setImage} />
       {error && (
         <p role="alert" className="font-body text-body-md text-error">

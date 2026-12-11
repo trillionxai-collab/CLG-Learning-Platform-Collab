@@ -75,6 +75,10 @@ describe("admin actions when the caller is not an admin", () => {
     ["setPublished", async () => (await import("@/app/admin/actions")).setPublished({ kind: "course", id: ID, status: "published" })],
     ["lessonResources", async () => (await import("@/app/admin/actions")).lessonResources(ID)],
     ["setFreePreview", async () => (await import("@/app/admin/actions")).setFreePreview({ courseId: ID, lessonId: null })],
+    ["lessonVideoInfo", async () => (await import("@/app/admin/actions")).lessonVideoInfo(ID)],
+    ["startVideoReplacement", async () => (await import("@/app/admin/actions")).startVideoReplacement(ID)],
+    ["finishVideoReplacement", async () => (await import("@/app/admin/actions")).finishVideoReplacement({ lessonId: ID, videoId: "v2" })],
+    ["discardVideoUpload", async () => (await import("@/app/admin/actions")).discardVideoUpload("v2")],
   ];
 
   it.each(calls)("%s rejects before any query", async (_name, call) => {
@@ -497,5 +501,66 @@ describe("setFreePreview", () => {
     const { setFreePreview } = await import("@/app/admin/actions");
     expect(await setFreePreview({ courseId: ID, lessonId: null })).toEqual({ ok: true });
     expect(rpc).toHaveBeenCalledWith("set_lesson_free_preview", { p_lesson_id: OTHER, p_enabled: false });
+  });
+});
+
+describe("replacing a lesson's video", () => {
+  function videoDb(lesson: { bunny_video_id: string; status: string } | null, usedBy: string[] = []) {
+    const updates: Record<string, unknown>[] = [];
+    const table = {
+      select: () => table,
+      eq: () => table,
+      limit: async () => ({ data: usedBy.map((id) => ({ id })), error: null }),
+      update: (fields: Record<string, unknown>) => {
+        updates.push(fields);
+        return table;
+      },
+      maybeSingle: async () => ({ data: lesson, error: null }),
+      then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
+    };
+    createAdminClient.mockReturnValue({ from: () => table });
+    return { updates };
+  }
+
+  it("finishVideoReplacement points the lesson at the new video, unpublishes it and deletes the old video", async () => {
+    requireAdmin.mockResolvedValue();
+    bunny.getVideo.mockResolvedValue({ encodeProgress: 0, length: 0 });
+    bunny.deleteVideo.mockResolvedValue(undefined);
+    const { updates } = videoDb({ bunny_video_id: "v1", status: "published" });
+    const { finishVideoReplacement } = await import("@/app/admin/actions");
+    expect(await finishVideoReplacement({ lessonId: ID, videoId: "v2" })).toEqual({ ok: true, unpublished: true });
+    expect(updates[0]).toEqual({ bunny_video_id: "v2", duration_seconds: 0, status: "draft" });
+    expect(bunny.getVideo).toHaveBeenCalledWith("v2");
+    expect(bunny.deleteVideo).toHaveBeenCalledWith("v1");
+  });
+
+  it("finishVideoReplacement refuses a video Bunny does not know", async () => {
+    requireAdmin.mockResolvedValue();
+    bunny.getVideo.mockRejectedValue(new Error("Bunny getVideo failed: HTTP 404"));
+    const { updates } = videoDb({ bunny_video_id: "v1", status: "draft" });
+    const { finishVideoReplacement } = await import("@/app/admin/actions");
+    expect(await finishVideoReplacement({ lessonId: ID, videoId: "v2" })).toEqual({
+      ok: false,
+      error: "Could not find the uploaded video on Bunny. Try again.",
+    });
+    expect(updates).toEqual([]);
+    expect(bunny.deleteVideo).not.toHaveBeenCalled();
+  });
+
+  it("discardVideoUpload never deletes a video a lesson uses", async () => {
+    requireAdmin.mockResolvedValue();
+    videoDb(null, [ID]);
+    const { discardVideoUpload } = await import("@/app/admin/actions");
+    expect(await discardVideoUpload("v1")).toEqual({ ok: true });
+    expect(bunny.deleteVideo).not.toHaveBeenCalled();
+  });
+
+  it("discardVideoUpload deletes an upload no lesson uses", async () => {
+    requireAdmin.mockResolvedValue();
+    bunny.deleteVideo.mockResolvedValue(undefined);
+    videoDb(null, []);
+    const { discardVideoUpload } = await import("@/app/admin/actions");
+    expect(await discardVideoUpload("v9")).toEqual({ ok: true });
+    expect(bunny.deleteVideo).toHaveBeenCalledWith("v9");
   });
 });
