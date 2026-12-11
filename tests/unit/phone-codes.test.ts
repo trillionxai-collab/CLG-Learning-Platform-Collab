@@ -11,9 +11,15 @@ import { adminClient, uniquePhone } from "../helpers/db";
 process.loadEnvFile(".env.local");
 process.env.PHONE_CODE_SECRET = "unit-test-secret";
 
-const { checkPhoneCode, clearPhoneCode, hasPhoneCode, isPhoneVerified, sendPhoneCode } = await import(
-  "@/lib/phone-codes"
-);
+const {
+  checkPhoneCode,
+  clearPhoneCode,
+  hasPhoneCode,
+  isPhoneVerified,
+  readPhoneChange,
+  sendPhoneCode,
+  signPhoneChange,
+} = await import("@/lib/phone-codes");
 
 const db = adminClient();
 
@@ -159,5 +165,24 @@ describe("checkPhoneCode and isPhoneVerified", () => {
     expect(await hasPhoneCode(phone)).toBe(false);
     await sendAndRead(phone);
     expect(await hasPhoneCode(phone)).toBe(true);
+  });
+});
+
+describe("signPhoneChange and readPhoneChange", () => {
+  const me = "11111111-aaaa-4aaa-8aaa-111111111111";
+  const other = "99999999-9999-4999-8999-999999999999";
+
+  it("reads back the phone only for the user it was signed for", () => {
+    const value = signPhoneChange(me, "+919876543210");
+    expect(readPhoneChange(me, value)).toBe("+919876543210");
+    expect(readPhoneChange(other, value)).toBeNull();
+  });
+
+  it("rejects a swapped phone, a bad tag and a missing cookie", () => {
+    const tag = signPhoneChange(me, "+919876543210").split(".")[1];
+    expect(readPhoneChange(me, `+919876543211.${tag}`)).toBeNull();
+    expect(readPhoneChange(me, "+919876543210.abc")).toBeNull();
+    expect(readPhoneChange(me, "+919876543210")).toBeNull();
+    expect(readPhoneChange(me, undefined)).toBeNull();
   });
 });

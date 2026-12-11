@@ -288,6 +288,12 @@ test.describe("profile", () => {
     await expect(dialog.getByText("Enter a valid 10-digit Indian mobile number.")).toBeVisible();
 
     await mobile.fill(next.typed);
+    await dialog.getByLabel("Current Password").fill("wrong-password");
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog.getByText("Incorrect password.")).toBeVisible();
+    expect(await countWhatsApp(next.e164)).toBe(before);
+
+    await dialog.getByLabel("Current Password").fill(user.password);
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     const code = await waitForWhatsAppCode(next.e164, before);
     const codeField = dialog.getByLabel(`Code sent on WhatsApp to ${shown(next.e164)}`);

@@ -10,6 +10,7 @@ import {
   verifyEmailChange,
   verifyPhoneChange,
 } from "@/app/(learner)/actions";
+import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
 import { Modal } from "@/components/ui/Modal";
 import { formatIndianMobile, normalizeIndianMobile } from "@/lib/phone";
 import { uploadFile } from "@/lib/storage";
@@ -67,7 +68,8 @@ export function EditProfile({
   const [newEmail, setNewEmail] = useState(email);
   const [mobile, setMobile] = useState(typedMobile(phone));
   const [phoneCode, setPhoneCode] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+  const captcha = useCaptcha();
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +82,7 @@ export function EditProfile({
     setNewEmail(email);
     setMobile(typedMobile(phone));
     setPhoneCode("");
-    setNotice(null);
+    setPassword("");
     setPhoto(null);
     setPhotoError(null);
     setError(null);
@@ -100,6 +102,8 @@ export function EditProfile({
 
   const emailChanged = () => newEmail.trim().toLowerCase() !== email.toLowerCase();
   const newPhone = () => normalizeIndianMobile(mobile);
+  /** The typed mobile differs from the saved one: the password and captcha show. */
+  const mobileChanging = mobile.replace(/\s/g, "") !== typedMobile(phone).replace(/\s/g, "");
 
   /** Sends the email codes and moves to that step. */
   async function beginEmailChange() {
@@ -122,13 +126,15 @@ export function EditProfile({
         await uploadFile("avatars", path, photo.file);
         const saved = await setAvatar({ path });
         if (!saved.ok) return setError(saved.error);
+        setPhoto(null); // saved: "Back" from the code step must not upload it again
       }
       if (name.trim() !== fullName) {
         const saved = await updateProfile({ fullName: name });
         if (!saved.ok) return setError(saved.error);
       }
       if (target && target !== phone) {
-        const started = await startPhoneChange({ phone: target });
+        const started = await startPhoneChange({ phone: target, password, captchaToken: captcha.token });
+        captcha.reset();
         if (!started.ok) return setError(started.error);
         setStep("phone");
         return;
@@ -142,30 +148,13 @@ export function EditProfile({
     }
   }
 
-  async function resendPhoneCode() {
-    if (busy) return;
-    setError(null);
-    setNotice(null);
-    setBusy(true);
-    try {
-      const result = await startPhoneChange({ phone: newPhone() ?? "" });
-      if (!result.ok) return setError(result.error);
-      setNotice("A new code is on its way.");
-    } catch {
-      setError("Something went wrong. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function confirmPhone(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     setError(null);
-    setNotice(null);
     setBusy(true);
     try {
-      const result = await verifyPhoneChange({ phone: newPhone() ?? "", code: phoneCode });
+      const result = await verifyPhoneChange({ code: phoneCode });
       if (!result.ok) return setError(result.error);
       if (emailChanged()) return await beginEmailChange();
       setOpen(false);
@@ -275,6 +264,25 @@ export function EditProfile({
                 Changing your mobile sends a code to the new number on WhatsApp.
               </span>
             </label>
+            {mobileChanging && (
+              <>
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-on-surface">Current Password</span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className={inputClass}
+                  />
+                  <span className="font-body text-body-sm text-on-surface-variant">
+                    Needed to change your mobile number.
+                  </span>
+                </label>
+                <TurnstileField {...captcha.field} />
+              </>
+            )}
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md text-on-surface">Email</span>
               <input
@@ -327,28 +335,24 @@ export function EditProfile({
                 {error}
               </p>
             )}
-            {notice && (
-              <p role="status" className="font-body text-body-sm text-on-surface-variant">
-                {notice}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs">
+            <p className="font-body text-body-sm text-on-surface-variant">
+              No code? Go back and save again to get a new one.
+            </p>
+            <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
               <button
                 type="button"
-                onClick={resendPhoneCode}
-                disabled={busy}
-                className="font-label text-label-md text-primary hover:underline disabled:opacity-60"
+                onClick={() => {
+                  setError(null);
+                  setPhoneCode("");
+                  setStep("edit");
+                }}
+                className={secondaryButton}
               >
-                Resend code
+                Back
               </button>
-              <div className="flex items-center gap-gutter-sm">
-                <button type="button" onClick={() => setOpen(false)} className={secondaryButton}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={busy} className={primaryButton}>
-                  {busy ? "Checking…" : "Confirm Mobile"}
-                </button>
-              </div>
+              <button type="submit" disabled={busy} className={primaryButton}>
+                {busy ? "Checking…" : "Confirm Mobile"}
+              </button>
             </div>
           </form>
         ) : (

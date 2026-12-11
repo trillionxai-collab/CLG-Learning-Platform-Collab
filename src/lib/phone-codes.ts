@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { env } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -24,6 +24,23 @@ export type CheckResult = "ok" | "wrong" | "expired" | "locked";
 
 function hashCode(phone: string, code: string): string {
   return createHmac("sha256", env.PHONE_CODE_SECRET).update(`${phone}:${code}`).digest("hex");
+}
+
+/**
+ * Ties a mobile change to the user who started it: `phone.hmac` for a cookie.
+ * `readPhoneChange` returns the phone only for the same user and an intact tag.
+ */
+export function signPhoneChange(userId: string, phone: string): string {
+  const tag = createHmac("sha256", env.PHONE_CODE_SECRET).update(`phone-change:${userId}:${phone}`).digest("hex");
+  return `${phone}.${tag}`;
+}
+
+export function readPhoneChange(userId: string, value: string | undefined): string | null {
+  const phone = value?.split(".")[0] ?? "";
+  if (!/^\+91[6-9]\d{9}$/.test(phone)) return null;
+  const expected = Buffer.from(signPhoneChange(userId, phone));
+  const given = Buffer.from(value!);
+  return expected.length === given.length && timingSafeEqual(expected, given) ? phone : null;
 }
 
 async function postToWebhook(phone: string, otp: string): Promise<boolean> {

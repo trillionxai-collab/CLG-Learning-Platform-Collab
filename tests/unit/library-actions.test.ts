@@ -50,10 +50,22 @@ const phoneCodes = {
   sendPhoneCode: vi.fn(),
   checkPhoneCode: vi.fn(),
   clearPhoneCode: vi.fn(),
+  signPhoneChange: (userId: string, phone: string) => `${phone}.signed-for-${userId}`,
+  readPhoneChange: (userId: string, value: string | undefined) =>
+    value?.endsWith(`.signed-for-${userId}`) ? value.split(".")[0] : null,
+};
+const checkPassword = vi.fn();
+const cookieJar = new Map<string, string>();
+const cookieStore = {
+  get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name)! } : undefined),
+  set: vi.fn((name: string, value: string) => void cookieJar.set(name, value)),
+  delete: vi.fn((name: string) => void cookieJar.delete(name)),
 };
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/phone-codes", () => phoneCodes);
+vi.mock("@/lib/password-check", () => ({ checkPassword }));
+vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => server }));
@@ -75,6 +87,8 @@ beforeEach(() => {
   phoneCodes.sendPhoneCode.mockReset().mockResolvedValue("sent");
   phoneCodes.checkPhoneCode.mockReset().mockResolvedValue("ok");
   phoneCodes.clearPhoneCode.mockReset().mockResolvedValue(undefined);
+  checkPassword.mockReset().mockResolvedValue("ok");
+  cookieJar.clear();
 });
 
 const updates = () => calls.filter((c) => c.op === "update");
@@ -288,35 +302,57 @@ describe("setLessonReminders", () => {
 });
 
 describe("startPhoneChange", () => {
-  it("sends a WhatsApp code to the normalised new number", async () => {
+  beforeEach(() => {
+    auth.getClaims.mockResolvedValue({ data: { claims: { sub: USER, email: "me@test.local" } } });
+  });
+  const start = async (input: { phone: string; password?: string; captchaToken?: string }) => {
     const { startPhoneChange } = await import("@/app/(learner)/actions");
-    expect(await startPhoneChange({ phone: "098765 43210" })).toEqual({ ok: true });
+    return startPhoneChange({ password: "secret-pass", ...input });
+  };
+
+  it("checks the password, remembers the number for this user and sends the code", async () => {
+    expect(await start({ phone: "098765 43210", captchaToken: "tok" })).toEqual({ ok: true });
+    expect(checkPassword).toHaveBeenCalledWith("me@test.local", "secret-pass", "tok");
+    expect(cookieJar.get("phone_change")).toBe(`+919876543210.signed-for-${USER}`);
     expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith("+919876543210");
   });
 
+  it.each([
+    ["wrong", "Incorrect password."],
+    ["captcha", "Please complete the security check and try again."],
+    ["limited", "Too many attempts. Please wait a minute and try again."],
+  ])("sends nothing when the password check is %s", async (result, error) => {
+    checkPassword.mockResolvedValue(result);
+    expect(await start({ phone: "9876543210" })).toEqual({ ok: false, error });
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+    expect(cookieJar.size).toBe(0);
+  });
+
+  it("needs a password", async () => {
+    const result = await start({ phone: "9876543210", password: "" });
+    expect(result.ok).toBe(false);
+    expect(checkPassword).not.toHaveBeenCalled();
+  });
+
   it("rejects an invalid number, the learner's own and one registered to someone else", async () => {
-    const { startPhoneChange } = await import("@/app/(learner)/actions");
-    expect(await startPhoneChange({ phone: "12345" })).toEqual({
+    expect(await start({ phone: "12345" })).toEqual({
       ok: false,
       error: "Enter a valid 10-digit Indian mobile number.",
     });
     results["profiles.maybeSingle"] = { data: { id: USER } };
-    expect(await startPhoneChange({ phone: "9876543210" })).toEqual({
-      ok: false,
-      error: "That is already your mobile number.",
-    });
+    expect(await start({ phone: "9876543210" })).toEqual({ ok: false, error: "That is already your mobile number." });
     results["profiles.maybeSingle"] = { data: { id: "someone" } };
-    expect(await startPhoneChange({ phone: "9876543210" })).toEqual({
+    expect(await start({ phone: "9876543210" })).toEqual({
       ok: false,
       error: "This mobile number is already registered.",
     });
+    expect(checkPassword).not.toHaveBeenCalled();
     expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
   });
 
   it("fails closed when the duplicate lookup errors", async () => {
     results["profiles.maybeSingle"] = { error: { message: "db down" } };
-    const { startPhoneChange } = await import("@/app/(learner)/actions");
-    expect((await startPhoneChange({ phone: "9876543210" })).ok).toBe(false);
+    expect((await start({ phone: "9876543210" })).ok).toBe(false);
     expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
   });
 
@@ -326,19 +362,38 @@ describe("startPhoneChange", () => {
     ["failed", "We couldn't send the WhatsApp code. Please try again in a minute."],
   ])("explains a %s send", async (result, error) => {
     phoneCodes.sendPhoneCode.mockResolvedValue(result);
-    const { startPhoneChange } = await import("@/app/(learner)/actions");
-    expect(await startPhoneChange({ phone: "9876543210" })).toEqual({ ok: false, error });
+    expect(await start({ phone: "9876543210" })).toEqual({ ok: false, error });
   });
 });
 
 describe("verifyPhoneChange", () => {
-  it("saves the number for the session's user once the code is right", async () => {
+  const verify = async (code = "1234") => {
     const { verifyPhoneChange } = await import("@/app/(learner)/actions");
-    expect(await verifyPhoneChange({ phone: "98765 43210", code: " 1234 " })).toEqual({ ok: true });
+    return verifyPhoneChange({ code });
+  };
+
+  it("saves the number this user started changing to once the code is right", async () => {
+    cookieJar.set("phone_change", `+919876543210.signed-for-${USER}`);
+    expect(await verify(" 1234 ")).toEqual({ ok: true });
     expect(phoneCodes.checkPhoneCode).toHaveBeenCalledWith("+919876543210", "1234");
     expect(updates()).toEqual([{ table: "profiles", op: "update", args: [{ phone: "+919876543210" }] }]);
     expect(calls).toContainEqual({ table: "profiles", op: "eq", args: ["id", USER] });
     expect(phoneCodes.clearPhoneCode).toHaveBeenCalledWith("+919876543210");
+    expect(cookieJar.size).toBe(0);
+  });
+
+  it("checks no code without a change this user started", async () => {
+    expect((await verify()).ok).toBe(false);
+    cookieJar.set("phone_change", "+919876543210.signed-for-someone-else");
+    expect((await verify()).ok).toBe(false);
+    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it("checks no code for a number that is now registered", async () => {
+    cookieJar.set("phone_change", `+919876543210.signed-for-${USER}`);
+    results["profiles.maybeSingle"] = { data: { id: "someone" } };
+    expect(await verify()).toEqual({ ok: false, error: "This mobile number is already registered." });
+    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -346,18 +401,15 @@ describe("verifyPhoneChange", () => {
     ["expired", "That code is wrong or has expired."],
     ["locked", "Too many wrong codes. Please try again tomorrow."],
   ])("does not save on a %s code", async (result, error) => {
+    cookieJar.set("phone_change", `+919876543210.signed-for-${USER}`);
     phoneCodes.checkPhoneCode.mockResolvedValue(result);
-    const { verifyPhoneChange } = await import("@/app/(learner)/actions");
-    expect(await verifyPhoneChange({ phone: "9876543210", code: "1234" })).toEqual({ ok: false, error });
+    expect(await verify()).toEqual({ ok: false, error });
     expect(updates()).toEqual([]);
   });
 
   it("reports a number taken in the meantime", async () => {
+    cookieJar.set("phone_change", `+919876543210.signed-for-${USER}`);
     results["profiles.update"] = { error: { code: "23505", message: "duplicate key" } };
-    const { verifyPhoneChange } = await import("@/app/(learner)/actions");
-    expect(await verifyPhoneChange({ phone: "9876543210", code: "1234" })).toEqual({
-      ok: false,
-      error: "This mobile number is already registered.",
-    });
+    expect(await verify()).toEqual({ ok: false, error: "This mobile number is already registered." });
   });
 });

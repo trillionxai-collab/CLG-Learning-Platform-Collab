@@ -1,12 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/app/(auth)/actions";
 import { getUserAccess, isOwnAvatarPath } from "@/lib/access";
 import { normalizeIndianMobile } from "@/lib/phone";
-import { checkPhoneCode, clearPhoneCode, sendPhoneCode } from "@/lib/phone-codes";
+import { checkPassword } from "@/lib/password-check";
+import {
+  checkPhoneCode,
+  clearPhoneCode,
+  readPhoneChange,
+  sendPhoneCode,
+  signPhoneChange,
+} from "@/lib/phone-codes";
 import { createOrder, markPurchasePaid, verifyCheckoutSignature } from "@/lib/razorpay";
 import { recordProgressFor, type RecordProgressResult } from "@/lib/progress-store";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -118,6 +126,10 @@ const MSG = {
   phoneCooldown: "A code was sent less than a minute ago. Please wait and try again.",
   phoneLimit: "Too many codes for this number today. Please try again tomorrow.",
   phoneSendFailed: "We couldn't send the WhatsApp code. Please try again in a minute.",
+  phoneChangeExpired: "Your mobile change has expired. Please start again.",
+  passwordRequired: "Enter your current password to change your mobile number.",
+  wrongPassword: "Incorrect password.",
+  captcha: "Please complete the security check and try again.",
   generic: "Something went wrong. Please try again.",
 } as const;
 
@@ -306,16 +318,27 @@ export async function verifyEmailChange(input: {
 // Mobile change
 // ---------------------------------------------------------------------------
 
+const PHONE_CHANGE_COOKIE = "phone_change";
+const PHONE_CHANGE_MAX_AGE = 15 * 60; // seconds
+
 /**
- * Sends a WhatsApp code to a new mobile number. Refuses the learner's own
- * number and one registered to someone else before anything is sent. Also
- * the "Resend code" action: the SQL limits (60 s between codes, 10 a day per
- * number) apply.
+ * Sends a WhatsApp code to a new mobile number. The mobile signs in and resets
+ * the password, so this needs the current password (and the captcha, when
+ * on): a borrowed session alone cannot move the account to another number.
+ * Refuses the learner's own number and one registered to someone else before
+ * anything is sent. The number goes in a signed cookie, so
+ * `verifyPhoneChange` only checks codes for a change this user started.
  */
-export async function startPhoneChange(input: { phone: string }): Promise<ActionResult> {
+export async function startPhoneChange(input: {
+  phone: string;
+  password: string;
+  captchaToken?: string;
+}): Promise<ActionResult> {
   const { userId } = await getUserAccess();
   const phone = normalizeIndianMobile(typeof input.phone === "string" ? input.phone : "");
   if (!phone) return fail(MSG.invalidPhone);
+  const password = typeof input.password === "string" ? input.password : "";
+  if (!password) return fail(MSG.passwordRequired);
 
   // Fail closed: a failed lookup must not look like "number is free".
   const owner = await createAdminClient().from("profiles").select("id").eq("phone", phone).maybeSingle();
@@ -323,6 +346,22 @@ export async function startPhoneChange(input: { phone: string }): Promise<Action
   if (owner.data) return fail(owner.data.id === userId ? MSG.samePhone : MSG.phoneTaken);
 
   try {
+    const { data } = await (await createServerClient()).auth.getClaims();
+    const email = data?.claims?.email;
+    if (!email) return fail(MSG.generic);
+    const checked = await checkPassword(email, password, input.captchaToken);
+    if (checked === "wrong") return fail(MSG.wrongPassword);
+    if (checked === "captcha") return fail(MSG.captcha);
+    if (checked === "limited") return fail(MSG.rateLimited);
+
+    (await cookies()).set(PHONE_CHANGE_COOKIE, signPhoneChange(userId, phone), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: PHONE_CHANGE_MAX_AGE,
+    });
+
     const result = await sendPhoneCode(phone);
     if (result === "sent") return { ok: true };
     if (result === "cooldown") return fail(MSG.phoneCooldown);
@@ -335,16 +374,23 @@ export async function startPhoneChange(input: { phone: string }): Promise<Action
 }
 
 /**
- * Checks the WhatsApp code for the new number and, if right, saves it as the
+ * Checks the WhatsApp code for the number this user started changing to (from
+ * the signed cookie, never from the client) and, if right, saves it as the
  * learner's mobile (service role: learners cannot write `profiles.phone`).
  */
-export async function verifyPhoneChange(input: { phone: string; code: string }): Promise<ActionResult> {
+export async function verifyPhoneChange(input: { code: string }): Promise<ActionResult> {
   const { userId } = await getUserAccess();
-  const phone = normalizeIndianMobile(typeof input.phone === "string" ? input.phone : "");
-  if (!phone) return fail(MSG.invalidPhone);
+  const cookieStore = await cookies();
+  const phone = readPhoneChange(userId, cookieStore.get(PHONE_CHANGE_COOKIE)?.value);
+  if (!phone) return fail(MSG.phoneChangeExpired);
   const code = typeof input.code === "string" ? input.code.trim() : "";
 
+  const admin = createAdminClient();
   try {
+    const owner = await admin.from("profiles").select("id").eq("phone", phone).maybeSingle();
+    if (owner.error) return fail(MSG.generic);
+    if (owner.data) return fail(MSG.phoneTaken);
+
     const checked = await checkPhoneCode(phone, code);
     if (checked !== "ok") return fail(checked === "locked" ? MSG.phoneLocked : MSG.badCode);
   } catch (e) {
@@ -352,10 +398,11 @@ export async function verifyPhoneChange(input: { phone: string; code: string }):
     return fail(MSG.generic);
   }
 
-  const { error } = await createAdminClient().from("profiles").update({ phone }).eq("id", userId);
-  // 23505: someone else saved this number after the code was sent.
+  const { error } = await admin.from("profiles").update({ phone }).eq("id", userId);
+  // 23505: someone else saved this number after the check above.
   if (error) return fail(error.code === "23505" ? MSG.phoneTaken : MSG.generic);
 
+  cookieStore.delete(PHONE_CHANGE_COOKIE);
   await clearPhoneCode(phone).catch((e) => console.error(e));
   refreshProfile();
   return { ok: true };
