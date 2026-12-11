@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createVideo, deleteVideo, getVideo, signTusUpload } from "@/lib/bunny";
 import { isResourcePath, isThumbnailPath, nextFreeSlug, slugify } from "@/lib/content-utils";
+import { isCrop, staleThumbnailObjects, type Crop, type PickedImage } from "@/lib/image-crop";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -35,6 +36,53 @@ function firstIssue(error: z.ZodError): Failure {
   return fail(error.issues[0]?.message || "Check the form and try again.");
 }
 
+/**
+ * A cropped image from the browser: the 16:9 output, the source it was cut
+ * from and the crop. Every path must be a `{folder}/{uuid}.{ext}` object.
+ */
+const pickedImage = (message: string) =>
+  z.object(
+    {
+      path: z.string().refine(isThumbnailPath, message),
+      sourcePath: z.string().refine(isThumbnailPath, message).nullable(),
+      crop: z.custom<Crop>(isCrop, message).nullable(),
+    },
+    message,
+  );
+
+/** The three columns of an image field, for an insert or update. */
+const imageColumns = (prefix: "thumbnail" | "cover", image: PickedImage | undefined) =>
+  image
+    ? { [`${prefix}_path`]: image.path, [`${prefix}_source_path`]: image.sourcePath, [`${prefix}_crop`]: image.crop }
+    : {};
+
+/**
+ * Deletes image objects that a saved row no longer uses. Failing only leaves
+ * an orphan object, so it is logged and never thrown.
+ */
+async function removeThumbnails(paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  const { error } = await createAdminClient().storage.from("thumbnails").remove(paths);
+  if (error) console.error(`Could not delete thumbnails ${paths.join(", ")}: ${error.message}`);
+}
+
+/** A row's stored image paths (before it is overwritten), or null when the row is gone. */
+async function currentImage(
+  table: "courses" | "lessons" | "resources",
+  prefix: "thumbnail" | "cover",
+  id: string,
+): Promise<{ path: string | null; sourcePath: string | null } | null> {
+  const { data, error } = await createAdminClient()
+    .from(table)
+    .select(`${prefix}_path, ${prefix}_source_path`)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load ${table}: ${error.message}`);
+  if (!data) return null;
+  const row = data as unknown as Record<string, string | null>;
+  return { path: row[`${prefix}_path`] ?? null, sourcePath: row[`${prefix}_source_path`] ?? null };
+}
+
 // ---------------------------------------------------------------------------
 // Courses
 // ---------------------------------------------------------------------------
@@ -46,7 +94,7 @@ const courseSchema = z.object({
   description: text(2000),
   topic: required(60),
   status,
-  thumbnailPath: z.string().refine(isThumbnailPath, "Invalid thumbnail.").optional(),
+  thumbnail: pickedImage("Invalid thumbnail.").optional(),
 });
 
 /** Slugs already used by other courses that start with `base`. */
@@ -70,12 +118,12 @@ export async function saveCourse(input: {
   description: string;
   topic: string;
   status: "draft" | "published";
-  thumbnailPath?: string;
+  thumbnail?: PickedImage;
 }): Promise<Done<{ id: string }> | Failure> {
   await requireAdmin();
   const parsed = courseSchema.safeParse(input);
   if (!parsed.success) return firstIssue(parsed.error);
-  const { id, title, description, topic, thumbnailPath } = parsed.data;
+  const { id, title, description, topic, thumbnail } = parsed.data;
   const db = createAdminClient();
 
   const requested = parsed.data.slug ? slugify(parsed.data.slug) : null;
@@ -89,15 +137,17 @@ export async function saveCourse(input: {
       description,
       topic,
       status: parsed.data.status,
-      ...(thumbnailPath ? { thumbnail_path: thumbnailPath } : {}),
+      ...imageColumns("thumbnail", thumbnail),
       ...(slug ? { slug } : {}),
     };
 
     if (id) {
+      const old = thumbnail ? await currentImage("courses", "thumbnail", id) : null;
       const { data, error } = await db.from("courses").update(fields).eq("id", id).select("id");
       if (error?.code === "23505") continue;
       if (error) throw new Error(`Could not save course: ${error.message}`);
       if (data.length === 0) return fail("Course not found.");
+      if (old && thumbnail) await removeThumbnails(staleThumbnailObjects(old, thumbnail));
       refreshContent();
       return { ok: true, id };
     }
@@ -171,7 +221,7 @@ type LessonChanges = {
   description: string;
   status: "draft" | "published";
   isFreePreview: boolean;
-  thumbnailPath?: string;
+  thumbnail?: PickedImage;
 };
 
 /**
@@ -183,7 +233,7 @@ async function applyLessonChanges(id: string, changes: LessonChanges): Promise<D
   const db = createAdminClient();
   const current = await db
     .from("lessons")
-    .select("status, bunny_video_id, is_free_preview")
+    .select("status, bunny_video_id, is_free_preview, thumbnail_path, thumbnail_source_path")
     .eq("id", id)
     .maybeSingle();
   if (current.error) throw new Error(`Could not load lesson: ${current.error.message}`);
@@ -207,11 +257,15 @@ async function applyLessonChanges(id: string, changes: LessonChanges): Promise<D
       title: changes.title,
       description: changes.description,
       status: changes.status,
-      ...(changes.thumbnailPath ? { thumbnail_path: changes.thumbnailPath } : {}),
+      ...imageColumns("thumbnail", changes.thumbnail),
       ...(durationSeconds === undefined ? {} : { duration_seconds: durationSeconds }),
     })
     .eq("id", id);
   if (error) throw new Error(`Could not save lesson: ${error.message}`);
+  if (changes.thumbnail) {
+    const old = { path: current.data.thumbnail_path, sourcePath: current.data.thumbnail_source_path };
+    await removeThumbnails(staleThumbnailObjects(old, changes.thumbnail));
+  }
 
   if (changes.isFreePreview !== current.data.is_free_preview) {
     // One database function clears the course's other free previews and sets
@@ -232,7 +286,7 @@ const lessonSchema = z.object({
   description: text(2000),
   status,
   isFreePreview: z.boolean(),
-  thumbnailPath: z.string().refine(isThumbnailPath, "Invalid thumbnail.").optional(),
+  thumbnail: pickedImage("Invalid thumbnail.").optional(),
 });
 
 /** Saves a lesson's details. See `applyLessonChanges` for the publish and free-preview rules. */
@@ -242,7 +296,7 @@ export async function saveLesson(input: {
   description: string;
   status: "draft" | "published";
   isFreePreview: boolean;
-  thumbnailPath?: string;
+  thumbnail?: PickedImage;
 }): Promise<Done | Failure> {
   await requireAdmin();
   const parsed = lessonSchema.safeParse(input);
@@ -274,13 +328,19 @@ export async function deleteLesson(id: string): Promise<Done | Failure> {
   if (!uuid.safeParse(id).success) return fail("Lesson not found.");
   const db = createAdminClient();
 
-  const lesson = await db.from("lessons").select("bunny_video_id").eq("id", id).maybeSingle();
+  const lesson = await db
+    .from("lessons")
+    .select("bunny_video_id, thumbnail_path, thumbnail_source_path")
+    .eq("id", id)
+    .maybeSingle();
   if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
   if (!lesson.data) return fail("Lesson not found.");
 
   await deleteVideo(lesson.data.bunny_video_id);
   const { error } = await db.from("lessons").delete().eq("id", id);
   if (error) throw new Error(`Could not delete lesson: ${error.message}`);
+  const images = [lesson.data.thumbnail_path, lesson.data.thumbnail_source_path];
+  await removeThumbnails([...new Set(images.filter((p): p is string => !!p && isThumbnailPath(p)))]);
   refreshContent();
   return { ok: true };
 }
@@ -300,7 +360,8 @@ const resourceSchema = z.object({
   filePath: z.string().refine(isResourcePath, "Invalid file."),
   fileName: required(200),
   sizeBytes: z.number().int().positive(),
-  coverPath: z.string().refine(isThumbnailPath, "Invalid cover image.").optional(),
+  cover: pickedImage("Invalid cover image.").optional(),
+  allowDownload: z.boolean().optional(),
 });
 
 /** The size of an object in the `resources` bucket, or null when it is not there. */
@@ -333,7 +394,9 @@ export async function saveResource(input: {
   filePath: string;
   fileName: string;
   sizeBytes: number;
-  coverPath?: string;
+  cover?: PickedImage;
+  /** Learners may save the file (default on for a new resource; left as is when omitted on an edit). */
+  allowDownload?: boolean;
 }): Promise<Done<{ id: string }> | Failure> {
   await requireAdmin();
   const parsed = resourceSchema.safeParse(input);
@@ -363,7 +426,8 @@ export async function saveResource(input: {
     file_path: data.filePath,
     file_name: data.fileName,
     size_bytes: actualSize,
-    ...(data.coverPath ? { cover_path: data.coverPath } : {}),
+    ...imageColumns("cover", data.cover),
+    ...(data.allowDownload === undefined ? {} : { allow_download: data.allowDownload }),
   };
 
   if (!data.id) {
@@ -373,7 +437,11 @@ export async function saveResource(input: {
     return { ok: true, id: row.id };
   }
 
-  const existing = await db.from("resources").select("file_path, cover_path").eq("id", data.id).maybeSingle();
+  const existing = await db
+    .from("resources")
+    .select("file_path, cover_path, cover_source_path")
+    .eq("id", data.id)
+    .maybeSingle();
   if (existing.error) throw new Error(`Could not load resource: ${existing.error.message}`);
   if (!existing.data) return fail("Resource not found.");
 
@@ -385,10 +453,10 @@ export async function saveResource(input: {
     // The old file is no longer referenced. Failing to delete it only leaves an orphan.
     await db.storage.from("resources").remove([oldPath]);
   }
-  const oldCover = existing.data.cover_path;
-  if (data.coverPath && oldCover && oldCover !== data.coverPath && isThumbnailPath(oldCover)) {
-    // Same for a replaced cover image (thumbnails bucket).
-    await db.storage.from("thumbnails").remove([oldCover]);
+  if (data.cover) {
+    // Same for a replaced cover image and its source (thumbnails bucket).
+    const old = { path: existing.data.cover_path, sourcePath: existing.data.cover_source_path ?? null };
+    await removeThumbnails(staleThumbnailObjects(old, data.cover));
   }
   refreshContent();
   return { ok: true, id: data.id };
@@ -405,13 +473,18 @@ export async function deleteResource(id: string): Promise<Done | Failure> {
   if (!uuid.safeParse(id).success) return fail("Resource not found.");
   const db = createAdminClient();
 
-  const resource = await db.from("resources").select("file_path, cover_path").eq("id", id).maybeSingle();
+  const resource = await db
+    .from("resources")
+    .select("file_path, cover_path, cover_source_path")
+    .eq("id", id)
+    .maybeSingle();
   if (resource.error) throw new Error(`Could not load resource: ${resource.error.message}`);
   if (!resource.data) return fail("Resource not found.");
 
   const objects = [
     { bucket: "resources", path: resource.data.file_path },
     { bucket: "thumbnails", path: resource.data.cover_path },
+    { bucket: "thumbnails", path: resource.data.cover_source_path },
   ] as const;
   for (const { bucket, path } of objects) {
     if (!path || !isResourcePath(path)) continue;

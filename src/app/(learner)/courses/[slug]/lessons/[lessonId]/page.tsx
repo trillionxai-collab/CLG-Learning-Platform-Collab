@@ -171,6 +171,7 @@ export default async function WatchLessonPage({
                       type={r.type}
                       meta={`${RESOURCE_TYPE_LABEL[r.type] ?? r.type} • ${formatBytes(r.sizeBytes)}`}
                       hasAccess={viewer.hasAccess}
+                      allowDownload={r.allowDownload}
                     />
                   ))}
                 </ul>

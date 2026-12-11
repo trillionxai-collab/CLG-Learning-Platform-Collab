@@ -107,7 +107,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
         description,
         status,
         isFreePreview: freePreview,
-        thumbnailPath,
+        thumbnail: thumbnailPath ? { path: thumbnailPath, sourcePath: null, crop: null } : undefined,
       });
       if (!result.ok) {
         setError(result.error);

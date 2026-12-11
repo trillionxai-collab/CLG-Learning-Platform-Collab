@@ -197,7 +197,10 @@ describe("saveResource cover cleanup", () => {
   it("deletes the old cover from the thumbnails bucket when a new one replaces it", async () => {
     const removed = setup(oldCover);
     const { saveResource } = await import("@/app/admin/actions");
-    await expect(saveResource({ ...input, coverPath: newCover })).resolves.toEqual({ ok: true, id: ID });
+    await expect(saveResource({ ...input, cover: { path: newCover, sourcePath: null, crop: null } })).resolves.toEqual({
+      ok: true,
+      id: ID,
+    });
     expect(removed).toEqual({ thumbnails: [oldCover] });
   });
 
@@ -205,7 +208,7 @@ describe("saveResource cover cleanup", () => {
     const removed = setup(oldCover);
     const { saveResource } = await import("@/app/admin/actions");
     await saveResource(input);
-    await saveResource({ ...input, coverPath: oldCover });
+    await saveResource({ ...input, cover: { path: oldCover, sourcePath: null, crop: null } });
     expect(removed).toEqual({});
   });
 });
@@ -273,5 +276,144 @@ describe("deleteResource", () => {
     expect(events).toContain("delete row");
     expect(log).toHaveBeenCalled();
     log.mockRestore();
+  });
+});
+
+describe("image fields", () => {
+  const P1 = `${ID}/11111111-1111-4111-8111-111111111111.webp`;
+  const P2 = `${ID}/22222222-2222-4222-8222-222222222222.webp`;
+  const P3 = `${ID}/33333333-3333-4333-8333-333333333333.webp`;
+  const crop = { x: 0, y: 12.5, width: 100, height: 75 };
+
+  it("saveCourse refuses a thumbnail path that is not {folder}/{uuid}.{ext}", async () => {
+    requireAdmin.mockResolvedValue();
+    const { saveCourse } = await import("@/app/admin/actions");
+    const result = await saveCourse({
+      title: "x",
+      description: "",
+      topic: "t",
+      status: "draft",
+      thumbnail: { path: "../x", sourcePath: null, crop: null },
+    });
+    expect(result).toEqual({ ok: false, error: "Invalid thumbnail." });
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("saveResource refuses a crop with no size", async () => {
+    requireAdmin.mockResolvedValue();
+    const { saveResource } = await import("@/app/admin/actions");
+    const result = await saveResource({
+      title: "x",
+      type: "pdf",
+      description: "",
+      courseId: ID,
+      status: "draft",
+      filePath: PATH,
+      fileName: "x.pdf",
+      sizeBytes: 10,
+      cover: { path: P1, sourcePath: P2, crop: { x: 0, y: 0, width: 0, height: 1 } },
+    });
+    expect(result).toEqual({ ok: false, error: "Invalid cover image." });
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  function lessonDb(removeError?: string) {
+    const updates: Record<string, unknown>[] = [];
+    const removed: Array<[string, string[]]> = [];
+    const table = {
+      select: () => table,
+      eq: () => table,
+      update: (fields: Record<string, unknown>) => {
+        updates.push(fields);
+        return table;
+      },
+      maybeSingle: async () => ({
+        data: {
+          status: "draft",
+          bunny_video_id: "v1",
+          is_free_preview: false,
+          thumbnail_path: P1,
+          thumbnail_source_path: P2,
+        },
+        error: null,
+      }),
+      then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
+    };
+    const storage = {
+      from: (bucket: string) => ({
+        remove: async (paths: string[]) => {
+          removed.push([bucket, paths]);
+          return { data: [], error: removeError ? { message: removeError } : null };
+        },
+      }),
+    };
+    createAdminClient.mockReturnValue({ from: () => table, storage });
+    return { updates, removed };
+  }
+
+  it("saveLesson stores the new output, source and crop and deletes the replaced output", async () => {
+    requireAdmin.mockResolvedValue();
+    const { updates, removed } = lessonDb();
+    const { saveLesson } = await import("@/app/admin/actions");
+    const result = await saveLesson({
+      id: ID,
+      title: "x",
+      description: "",
+      status: "draft",
+      isFreePreview: false,
+      thumbnail: { path: P3, sourcePath: P2, crop },
+    });
+    expect(result).toEqual({ ok: true });
+    expect(updates[0]).toMatchObject({ thumbnail_path: P3, thumbnail_source_path: P2, thumbnail_crop: crop });
+    expect(removed).toEqual([["thumbnails", [P1]]]);
+  });
+
+  it("saveLesson still succeeds when deleting the old image fails", async () => {
+    requireAdmin.mockResolvedValue();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    lessonDb("storage down");
+    const { saveLesson } = await import("@/app/admin/actions");
+    const result = await saveLesson({
+      id: ID,
+      title: "x",
+      description: "",
+      status: "draft",
+      isFreePreview: false,
+      thumbnail: { path: P3, sourcePath: P2, crop },
+    });
+    expect(result).toEqual({ ok: true });
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("saveResource writes allow_download", async () => {
+    requireAdmin.mockResolvedValue();
+    const inserted: Record<string, unknown>[] = [];
+    const table = {
+      insert: (fields: Record<string, unknown>) => {
+        inserted.push(fields);
+        return table;
+      },
+      select: () => table,
+      single: async () => ({ data: { id: ID }, error: null }),
+    };
+    const storage = {
+      from: () => ({ list: async () => ({ data: [{ name: `${ID}.pdf`, metadata: { size: 5 } }], error: null }) }),
+    };
+    createAdminClient.mockReturnValue({ from: () => table, storage });
+    const { saveResource } = await import("@/app/admin/actions");
+    const result = await saveResource({
+      title: "x",
+      type: "pdf",
+      description: "",
+      courseId: ID,
+      status: "draft",
+      filePath: PATH,
+      fileName: "x.pdf",
+      sizeBytes: 10,
+      allowDownload: false,
+    });
+    expect(result).toEqual({ ok: true, id: ID });
+    expect(inserted[0]).toMatchObject({ allow_download: false });
   });
 });

@@ -73,7 +73,8 @@ export function ResourceForm({
         filePath: file.path,
         fileName: file.fileName,
         sizeBytes: file.sizeBytes,
-        coverPath,
+        cover: coverPath ? { path: coverPath, sourcePath: null, crop: null } : undefined,
+        allowDownload: resource?.allowDownload ?? true,
       });
       if (!result.ok) {
         setError(result.error);

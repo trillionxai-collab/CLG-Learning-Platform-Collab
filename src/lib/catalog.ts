@@ -218,17 +218,23 @@ export async function getLessonProgress(
   }));
 }
 
-export type ResourceItem = { id: string; title: string; type: string; sizeBytes: number };
+export type ResourceItem = { id: string; title: string; type: string; sizeBytes: number; allowDownload: boolean };
 
 /** Published resources of a course. The file path stays on the server. */
 export async function getCourseResources(courseId: string): Promise<ResourceItem[]> {
   const supabase = await createServerClient();
   const { data, error } = await supabase
     .from("resources")
-    .select("id, title, type, size_bytes")
+    .select("id, title, type, size_bytes, allow_download")
     .eq("course_id", courseId)
     .eq("status", "published")
     .order("created_at");
   if (error) throw new Error(`Could not load resources: ${error.message}`);
-  return data.map((r) => ({ id: r.id, title: r.title, type: r.type, sizeBytes: r.size_bytes }));
+  return data.map((r) => ({
+    id: r.id,
+    title: r.title,
+    type: r.type,
+    sizeBytes: r.size_bytes,
+    allowDownload: r.allow_download,
+  }));
 }

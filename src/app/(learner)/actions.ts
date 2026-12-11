@@ -41,26 +41,32 @@ export async function recordProgress(input: {
  * A 5-minute signed URL for a resource file. Resources are in a private
  * bucket, so this is the only way a learner reaches one: it needs platform
  * access, and the resource (and its course, if any) must be published.
+ * `download` says whether the URL saves the file (offline download allowed)
+ * or opens it in the browser.
  */
-export async function getResourceUrl(resourceId: string): Promise<string> {
+export async function getResourceUrl(resourceId: string): Promise<{ url: string; download: boolean }> {
   const { hasAccess } = await getUserAccess();
   if (!hasAccess) throw new Error("Platform access required");
 
   const db = createAdminClient();
   const { data: resource, error } = await db
     .from("resources")
-    .select("file_path, status, courses(status)")
+    .select("file_path, file_name, allow_download, status, courses(status)")
     .eq("id", resourceId)
     .maybeSingle();
   if (error) throw new Error(`Could not load resource: ${error.message}`);
   if (!resource || resource.status !== "published") throw new Error("Resource not found");
   if (resource.courses && resource.courses.status !== "published") throw new Error("Resource not found");
 
-  const { data, error: signError } = await db.storage
-    .from("resources")
-    .createSignedUrl(resource.file_path, RESOURCE_URL_SECONDS);
+  // With offline download allowed, the URL makes the browser save the file
+  // under its own name; otherwise it opens in the browser's viewer.
+  const download = resource.allow_download === true;
+  const bucket = db.storage.from("resources");
+  const { data, error: signError } = download
+    ? await bucket.createSignedUrl(resource.file_path, RESOURCE_URL_SECONDS, { download: resource.file_name })
+    : await bucket.createSignedUrl(resource.file_path, RESOURCE_URL_SECONDS);
   if (signError || !data) throw new Error("Could not open resource");
-  return data.signedUrl;
+  return { url: data.signedUrl, download };
 }
 
 /**

@@ -13,9 +13,10 @@ const TYPE_ICON: Record<string, string> = {
 };
 
 /**
- * A resource in the sidebar. With access, "Open" asks the server for a
- * 5-minute signed URL and opens it in a new tab; without, "Unlock" shows the
- * unlock modal. The file path never reaches the client.
+ * A resource in the sidebar. With access, the button asks the server for a
+ * 5-minute signed URL: "Download" (offline download allowed) saves the file,
+ * "Open" shows it in a new tab. Without access, "Unlock" shows the unlock
+ * modal. The file path never reaches the client.
  */
 export function ResourceRow({
   id,
@@ -23,12 +24,15 @@ export function ResourceRow({
   type,
   meta,
   hasAccess,
+  allowDownload = false,
 }: {
   id: string;
   title: string;
   type: string;
   meta: string;
   hasAccess: boolean;
+  /** Label only: the server decides whether the URL downloads. */
+  allowDownload?: boolean;
 }) {
   const unlock = useUnlockModal();
   const [opening, setOpening] = useState(false);
@@ -38,12 +42,15 @@ export function ResourceRow({
     setError(null);
     setOpening(true);
     // Open the tab inside the click so popup blockers allow it, then point it
-    // at the signed URL once the server has answered.
-    const tab = window.open("about:blank", "_blank");
+    // at the signed URL once the server has answered. A download needs no tab:
+    // the browser saves the file and stays on this page.
+    const tab = allowDownload ? null : window.open("about:blank", "_blank");
     try {
-      const url = await getResourceUrl(id);
-      if (tab) tab.location.href = url;
-      else window.location.href = url;
+      const { url, download } = await getResourceUrl(id);
+      if (download || !tab) {
+        tab?.close();
+        window.location.href = url;
+      } else tab.location.href = url;
     } catch {
       tab?.close();
       setError("Couldn't open this file. Please try again.");
@@ -71,8 +78,8 @@ export function ResourceRow({
             disabled={opening}
             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-gutter-md py-gutter-xs font-label text-label-md text-on-primary hover:bg-on-primary-container disabled:opacity-60"
           >
-            <Icon name="open_in_new" className="text-label-md" />
-            Open
+            <Icon name={allowDownload ? "download" : "open_in_new"} className="text-label-md" />
+            {allowDownload ? "Download" : "Open"}
           </button>
         ) : (
           <button

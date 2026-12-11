@@ -7,6 +7,7 @@ import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/
 import { FileUploader } from "@/components/admin/FileUploader";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import type { PickedImage } from "@/lib/image-crop";
 
 export type CourseFormValues = {
   id: string;
@@ -14,6 +15,7 @@ export type CourseFormValues = {
   description: string;
   topic: string;
   status: "draft" | "published";
+  thumbnail: PickedImage | null;
 };
 
 function Form({ course, onDone }: { course?: CourseFormValues; onDone: () => void }) {
@@ -31,7 +33,14 @@ function Form({ course, onDone }: { course?: CourseFormValues; onDone: () => voi
     setError("");
     setSaving(true);
     try {
-      const result = await saveCourse({ id: course?.id, title, description, topic, status, thumbnailPath });
+      const result = await saveCourse({
+        id: course?.id,
+        title,
+        description,
+        topic,
+        status,
+        thumbnail: thumbnailPath ? { path: thumbnailPath, sourcePath: null, crop: null } : undefined,
+      });
       if (!result.ok) {
         setError(result.error);
         return;

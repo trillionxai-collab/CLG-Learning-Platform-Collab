@@ -6,9 +6,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 let access: { userId: string; hasAccess: boolean };
-let resource: { file_path: string; status: string; courses: { status: string } | null } | null;
+let resource: {
+  file_path: string;
+  file_name?: string;
+  allow_download?: boolean;
+  status: string;
+  courses: { status: string } | null;
+} | null;
 
-const createSignedUrl = vi.fn<(path: string, seconds: number) => Promise<unknown>>(async () => ({
+const createSignedUrl = vi.fn<(path: string, seconds: number, options?: unknown) => Promise<unknown>>(async () => ({
   data: { signedUrl: "https://signed.example/file?token=t" },
   error: null,
 }));
@@ -30,7 +36,13 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 beforeEach(() => {
   access = { userId: "user-from-session", hasAccess: true };
-  resource = { file_path: "course/a.pdf", status: "published", courses: { status: "published" } };
+  resource = {
+    file_path: "course/a.pdf",
+    file_name: "guide.pdf",
+    allow_download: false,
+    status: "published",
+    courses: { status: "published" },
+  };
   createSignedUrl.mockClear();
   recordProgressFor.mockClear();
   adminFrom.mockClear();
@@ -39,8 +51,15 @@ beforeEach(() => {
 describe("getResourceUrl", () => {
   it("returns a 5-minute signed URL when the learner has access", async () => {
     const { getResourceUrl } = await import("@/app/(learner)/actions");
-    await expect(getResourceUrl("r1")).resolves.toBe("https://signed.example/file?token=t");
+    await expect(getResourceUrl("r1")).resolves.toEqual({ url: "https://signed.example/file?token=t", download: false });
     expect(createSignedUrl).toHaveBeenCalledWith("course/a.pdf", 300);
+  });
+
+  it("signs a download (saved under the file name) when offline download is allowed", async () => {
+    resource = { ...resource!, allow_download: true };
+    const { getResourceUrl } = await import("@/app/(learner)/actions");
+    await expect(getResourceUrl("r1")).resolves.toEqual({ url: "https://signed.example/file?token=t", download: true });
+    expect(createSignedUrl).toHaveBeenCalledWith("course/a.pdf", 300, { download: "guide.pdf" });
   });
 
   it("throws without access, before touching the database or storage", async () => {
@@ -65,7 +84,7 @@ describe("getResourceUrl", () => {
   it("signs a standalone published resource", async () => {
     resource = { file_path: "standalone.pdf", status: "published", courses: null };
     const { getResourceUrl } = await import("@/app/(learner)/actions");
-    await expect(getResourceUrl("r1")).resolves.toContain("signed.example");
+    await expect(getResourceUrl("r1")).resolves.toMatchObject({ url: expect.stringContaining("signed.example") });
   });
 });
 

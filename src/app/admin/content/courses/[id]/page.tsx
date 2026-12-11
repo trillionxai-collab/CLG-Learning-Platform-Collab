@@ -51,6 +51,7 @@ export default async function ManageCourseVideosPage({
               description: course.description,
               topic: course.topic,
               status: course.status,
+              thumbnail: course.thumbnail,
             }}
           />
           <ButtonLink href={`/admin/content/courses/${course.id}/lessons/new`} className="gap-gutter-xs">

@@ -1,6 +1,7 @@
 import "server-only";
 import { requireAdmin } from "@/lib/admin-auth";
 import { attachmentsLine } from "@/lib/content-utils";
+import { toPickedImage, type PickedImage } from "@/lib/image-crop";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -155,6 +156,8 @@ export type AdminResource = {
   filePath: string;
   fileName: string;
   sizeBytes: number;
+  cover: PickedImage | null;
+  allowDownload: boolean;
 };
 
 /** One resource for the edit form, or null when the id is unknown. */
@@ -162,7 +165,9 @@ export async function getAdminResource(id: string): Promise<AdminResource | null
   await requireAdmin();
   const { data, error } = await createAdminClient()
     .from("resources")
-    .select("id, title, type, description, course_id, lesson_id, status, file_path, file_name, size_bytes")
+    .select(
+      "id, title, type, description, course_id, lesson_id, status, file_path, file_name, size_bytes, cover_path, cover_source_path, cover_crop, allow_download",
+    )
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(`Could not load resource: ${error.message}`);
@@ -178,6 +183,8 @@ export async function getAdminResource(id: string): Promise<AdminResource | null
     filePath: data.file_path,
     fileName: data.file_name,
     sizeBytes: data.size_bytes,
+    cover: toPickedImage(data.cover_path, data.cover_source_path, data.cover_crop),
+    allowDownload: data.allow_download,
   };
 }
 
@@ -188,13 +195,13 @@ export type AdminLesson = {
   description: string;
   status: Status;
   durationSeconds: number;
-  thumbnailPath: string | null;
+  thumbnail: PickedImage | null;
   isFreePreview: boolean;
   views: number;
   attachments: string;
 };
 
-export type AdminCourse = CourseRow & { lessons: AdminLesson[] };
+export type AdminCourse = CourseRow & { thumbnail: PickedImage | null; lessons: AdminLesson[] };
 
 /** One course with all its lessons (drafts too) by position, or null. */
 export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
@@ -204,8 +211,9 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     db
       .from("courses")
       .select(
-        `id, slug, title, description, topic, thumbnail_path, status,
-         lessons(id, position, title, description, status, duration_seconds, thumbnail_path, is_free_preview, resources(type))`,
+        `id, slug, title, description, topic, thumbnail_path, thumbnail_source_path, thumbnail_crop, status,
+         lessons(id, position, title, description, status, duration_seconds, thumbnail_path, thumbnail_source_path,
+           thumbnail_crop, is_free_preview, resources(type))`,
       )
       .eq("id", id)
       .order("position", { referencedTable: "lessons" })
@@ -223,7 +231,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     description: l.description,
     status: l.status as Status,
     durationSeconds: l.duration_seconds,
-    thumbnailPath: l.thumbnail_path,
+    thumbnail: toPickedImage(l.thumbnail_path, l.thumbnail_source_path, l.thumbnail_crop),
     isFreePreview: l.is_free_preview,
     views: stats.views.get(l.id) ?? 0,
     attachments: attachmentsLine(l.resources.map((r) => r.type)),
@@ -236,6 +244,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     description: c.description,
     topic: c.topic,
     thumbnailPath: c.thumbnail_path,
+    thumbnail: toPickedImage(c.thumbnail_path, c.thumbnail_source_path, c.thumbnail_crop),
     status: c.status as Status,
     lessonCount: lessons.length,
     enrolled: stats.enrolled.get(c.id) ?? 0,

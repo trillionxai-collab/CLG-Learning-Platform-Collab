@@ -200,20 +200,21 @@ test.describe("resources tab", () => {
     }
   });
 
-  test("with access, Open fetches a short-lived signed URL", async ({ page }) => {
+  test("with access, Download fetches a short-lived signed URL that saves the file", async ({ page }) => {
     const cleanupUser: Array<() => Promise<void>> = [];
     try {
       await learner(page, true, cleanupUser);
       await page.goto((await lessonUrl(1)).url);
       await page.getByRole("tab", { name: "Resources (1)" }).click();
-      // The popup navigates to the signed URL. Headless Chromium downloads a
-      // PDF instead of showing it, so watch the request rather than the page.
+      // Offline download is on by default: the page goes to a signed URL that
+      // asks the browser to save the file under its name.
       const signed = page.context().waitForEvent("request", (r) => r.url().includes("/storage/v1/object/sign/resources/"));
-      const popupPromise = page.waitForEvent("popup");
-      await page.getByRole("button", { name: "Open", exact: true }).click();
-      await popupPromise;
+      const downloadPromise = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      await downloadPromise;
       const url = (await signed).url();
       expect(url).toMatch(/token=/);
+      expect(url).toMatch(/[?&]download=/);
       const response = await page.request.get(url);
       expect(response.status()).toBe(200);
       expect(resourceId).toBeTruthy();

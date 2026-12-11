@@ -40,7 +40,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
         description,
         status,
         isFreePreview: lesson.isFreePreview,
-        thumbnailPath,
+        thumbnail: thumbnailPath ? { path: thumbnailPath, sourcePath: null, crop: null } : undefined,
       });
       if (!result.ok) {
         setError(result.error);
@@ -251,7 +251,7 @@ export function LessonList({
                 <span className="w-5 text-center font-label text-label-lg tabular-nums text-on-surface-variant">
                   {index + 1}
                 </span>
-                <Thumbnail path={lesson.thumbnailPath} alt="" className="w-28 shrink-0 rounded-sm">
+                <Thumbnail path={lesson.thumbnail?.path ?? null} alt="" className="w-28 shrink-0 rounded-sm">
                   <span className="absolute bottom-1 right-1 rounded-sm bg-on-surface/80 px-1 font-mono text-mono-sm tabular-nums text-surface">
                     {lesson.durationSeconds > 0 ? formatClock(lesson.durationSeconds) : "--:--"}
                   </span>
