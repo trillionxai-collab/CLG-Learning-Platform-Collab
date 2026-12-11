@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { reorderLessons } from "@/app/admin/actions";
 import { CourseFormButton } from "@/components/admin/CourseForm";
+import { DraftChip } from "@/components/admin/DraftNotice";
 import { primaryButton } from "@/components/admin/Field";
 import { FreePreviewCard } from "@/components/admin/FreePreviewCard";
 import { LessonList } from "@/components/admin/LessonList";
@@ -71,6 +72,7 @@ export function CourseManager({ course, editId }: { course: AdminCourse; editId:
         topic: course.topic,
         status: course.status,
         thumbnail: course.thumbnail,
+        updatedAt: course.updatedAt,
       }}
     />
   );
@@ -78,6 +80,7 @@ export function CourseManager({ course, editId }: { course: AdminCourse; editId:
     <ButtonLink href={`${coursePage}/lessons/new`} className="gap-gutter-xs">
       <Icon name="video_call" className="text-title-md" />
       Add Video
+      <DraftChip form="lesson-new" id={course.id} />
     </ButtonLink>
   );
 
@@ -175,6 +178,7 @@ export function CourseManager({ course, editId }: { course: AdminCourse; editId:
               >
                 <Icon name="add" className="text-title-sm" />
                 Add Resource
+                <DraftChip form="resource" id="new" />
               </Link>
             </div>
             {course.resources.length === 0 ? (

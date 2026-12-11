@@ -4,12 +4,15 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { saveResource } from "@/app/admin/actions";
 import { ChipGroup } from "@/components/admin/ChipGroup";
+import { DraftNotice } from "@/components/admin/DraftNotice";
 import { DeleteResourceButton } from "@/components/admin/DeleteResourceButton";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { FileUploader, type UploadedFile } from "@/components/admin/FileUploader";
 import { BlobImage, ImagePicker } from "@/components/admin/ImagePicker";
 import { ToggleCard } from "@/components/admin/ToggleCard";
 import { UploadPageLayout } from "@/components/admin/UploadPageLayout";
+import { isStale, useDraft } from "@/components/admin/useDraft";
+import { useLeaveWarning } from "@/components/admin/useLeaveWarning";
 import type { AdminResource, CourseOption } from "@/lib/admin-content";
 import type { PendingImage } from "@/lib/image-crop";
 import { publicUrl } from "@/lib/storage";
@@ -27,6 +30,16 @@ const TYPE_ICON: Record<string, string> = {
   poster: "image",
   worksheet: "assignment",
   audio: "headphones",
+};
+type ResourceFields = {
+  title: string;
+  type: (typeof TYPES)[number]["value"];
+  description: string;
+  courseId: string;
+  lessonId: string;
+  status: "draft" | "published";
+  allowDownload: boolean;
+  file: UploadedFile | null;
 };
 const smallPrimary =
   "rounded-full bg-primary px-gutter-md py-gutter-xs font-label text-label-lg text-on-primary hover:bg-on-primary-container disabled:opacity-50";
@@ -59,18 +72,53 @@ export function ResourceForm({
   const current: UploadedFile | null = resource
     ? { path: resource.filePath, fileName: resource.fileName, sizeBytes: resource.sizeBytes }
     : null;
-  const [title, setTitle] = useState(resource?.title ?? "");
-  const [type, setType] = useState<(typeof TYPES)[number]["value"]>(resource?.type ?? "pdf");
-  const [description, setDescription] = useState(resource?.description ?? "");
-  const [courseId, setCourseId] = useState(resource?.courseId ?? initialCourseId);
-  const [lessonId, setLessonId] = useState(resource?.lessonId ?? initialLessonId);
-  const [status, setStatus] = useState<"draft" | "published">(resource?.status ?? "draft");
-  const [file, setFile] = useState<UploadedFile | null>(current);
+  const server: ResourceFields = {
+    title: resource?.title ?? "",
+    type: resource?.type ?? "pdf",
+    description: resource?.description ?? "",
+    courseId: resource?.courseId ?? initialCourseId,
+    lessonId: resource?.lessonId ?? initialLessonId,
+    status: resource?.status ?? "draft",
+    allowDownload: resource?.allowDownload ?? true,
+    file: current,
+  };
+  const [title, setTitle] = useState(server.title);
+  const [type, setType] = useState(server.type);
+  const [description, setDescription] = useState(server.description);
+  const [courseId, setCourseId] = useState(server.courseId);
+  const [lessonId, setLessonId] = useState(server.lessonId);
+  const [status, setStatus] = useState(server.status);
+  const [file, setFile] = useState(server.file);
   const [cover, setCover] = useState<PendingImage | null>(null);
-  const [allowDownload, setAllowDownload] = useState(resource?.allowDownload ?? true);
+  const [allowDownload, setAllowDownload] = useState(server.allowDownload);
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const fields: ResourceFields = { title, type, description, courseId, lessonId, status, allowDownload, file };
+  const dirty = cover !== null || JSON.stringify(fields) !== JSON.stringify(server);
+  const draft = useDraft<ResourceFields>({
+    form: "resource",
+    id: resource?.id ?? "new",
+    baseUpdatedAt: resource?.updatedAt ?? null,
+    fields,
+    image: cover,
+    dirty,
+    onRestore: ({ fields: f, image }) => apply(f, image),
+  });
+  useLeaveWarning(busy > 0);
+
+  function apply(f: ResourceFields, image: PendingImage | null) {
+    setTitle(f.title);
+    setType(f.type);
+    setDescription(f.description);
+    setCourseId(f.courseId);
+    setLessonId(f.lessonId);
+    setStatus(f.status);
+    setAllowDownload(f.allowDownload);
+    setFile(f.file);
+    setCover(image);
+  }
 
   const lessons = courses.find((c) => c.id === courseId)?.lessons ?? [];
   const canSave = !!file && busy === 0 && !saving && title.trim().length > 0 && courseId !== "";
@@ -101,6 +149,7 @@ export function ResourceForm({
         setError(result.error);
         return;
       }
+      await draft.clear();
       router.push(returnTo);
       router.refresh();
     } catch {
@@ -181,15 +230,25 @@ export function ResourceForm({
           accept="application/pdf,image/png,image/jpeg,audio/mpeg,.pdf,.png,.jpg,.jpeg,.mp3"
           maxBytes={MAX_RESOURCE_BYTES}
           hint="Supports PDF, PNG, JPG, or MP3 up to 1 GB"
-          current={current}
+          current={file}
           media={coverMedia}
           icon={TYPE_ICON[type]}
           onUploaded={setFile}
-          onCleared={() => setFile(current)}
+          onCleared={() => setFile(server.file)}
           onBusyChange={trackBusy}
         />
       }
     >
+      {draft.restored && (
+        <DraftNotice
+          savedAt={draft.restored.savedAt}
+          stale={isStale(draft.restored, resource?.updatedAt ?? null)}
+          onDiscard={() => {
+            void draft.discard();
+            apply(server, null);
+          }}
+        />
+      )}
       {error && (
         <p role="alert" className="font-body text-body-md text-error">
           {error}

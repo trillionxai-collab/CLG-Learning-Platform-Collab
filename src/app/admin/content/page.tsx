@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CourseFormButton } from "@/components/admin/CourseForm";
+import { DraftChip } from "@/components/admin/DraftNotice";
 import { PublishToggle } from "@/components/admin/PublishToggle";
 import { ResourceTable } from "@/components/admin/ResourceTable";
 import { UploadVideoButton } from "@/components/admin/UploadVideoButton";
@@ -219,6 +220,7 @@ export default async function ContentLibraryPage({ searchParams }: PageProps<"/a
           <ButtonLink href="/admin/content/resources/new" variant="secondary" className="gap-gutter-xs">
             <Icon name="note_add" className="text-title-md" />
             Add Resource
+            <DraftChip form="resource" id="new" />
           </ButtonLink>
           <UploadVideoButton courses={courses.map((c) => ({ id: c.id, title: c.title }))} />
         </div>

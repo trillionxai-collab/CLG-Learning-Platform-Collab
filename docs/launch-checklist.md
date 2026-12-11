@@ -5,7 +5,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 ## Supabase production project
 
 - [ ] Project in ap-south-1 on the **Pro plan** (needed for 1 GB files)
-- [ ] Link the CLI to it and apply the migrations: `supabase link`, then `supabase db push`
+- [ ] Link the CLI to it and apply the migrations: `supabase link`, then `supabase db push` (this also raises the `thumbnails` bucket limit to 5 MB, migration `20261211120000_thumbnail_sources`)
 - [ ] Site URL set to `https://learn.cannalogic.in`
 - [ ] Storage, Settings: global file size limit 1 GB (local `supabase/config.toml` already has `1GiB`; the hosted project has its own setting)
 - [ ] Auth, Hooks: enable the custom access token hook, `public.custom_access_token_hook`

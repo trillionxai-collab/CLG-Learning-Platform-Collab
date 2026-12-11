@@ -4,12 +4,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Upload } from "tus-js-client";
 import { createLessonUpload, lessonResources, saveLesson } from "@/app/admin/actions";
+import { DraftNotice } from "@/components/admin/DraftNotice";
 import { DropZone } from "@/components/admin/DropZone";
 import { Field, fieldClass, labelClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { FileCard } from "@/components/admin/FileCard";
 import { ImagePicker } from "@/components/admin/ImagePicker";
 import { ToggleCard } from "@/components/admin/ToggleCard";
 import { UploadPageLayout } from "@/components/admin/UploadPageLayout";
+import { useDraft } from "@/components/admin/useDraft";
+import { useLeaveWarning } from "@/components/admin/useLeaveWarning";
 import { Icon } from "@/components/ui/Icon";
 import type { LessonResource } from "@/lib/admin-content";
 import { formatClock } from "@/lib/format";
@@ -17,6 +20,7 @@ import type { PendingImage } from "@/lib/image-crop";
 import { saveWithImage } from "@/lib/thumbnail-upload";
 
 type Phase = "idle" | "uploading" | "interrupted" | "done";
+type NewVideoFields = { title: string; description: string; freePreview: boolean };
 
 const TYPE_ICON: Record<string, string> = {
   pdf: "picture_as_pdf",
@@ -77,6 +81,26 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Before the upload starts, the typed fields are kept across a refresh.
+  // Once it starts the lesson exists, so the draft is dropped (a restored one
+  // would create a second lesson) and leaving the page asks first instead.
+  const fields: NewVideoFields = { title, description, freePreview };
+  const draft = useDraft<NewVideoFields>({
+    form: "lesson-new",
+    id: courseId,
+    baseUpdatedAt: null,
+    fields,
+    image,
+    dirty: phase === "idle" && (image !== null || title !== "" || description !== "" || freePreview),
+    onRestore: ({ fields: f, image: i }) => {
+      setTitle(f.title);
+      setDescription(f.description);
+      setFreePreview(f.freePreview);
+      setImage(i);
+    },
+  });
+  useLeaveWarning(phase === "uploading" || phase === "interrupted");
 
   // When the network comes back, carry on with an interrupted upload.
   useEffect(() => {
@@ -174,6 +198,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
         setError(result.error);
         return;
       }
+      await draft.clear();
       router.push(`/admin/content/courses/${courseId}`);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -240,6 +265,19 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
         )
       }
     >
+      {draft.restored && phase === "idle" && (
+        <DraftNotice
+          savedAt={draft.restored.savedAt}
+          stale={false}
+          onDiscard={() => {
+            void draft.discard();
+            setTitle("");
+            setDescription("");
+            setFreePreview(false);
+            setImage(null);
+          }}
+        />
+      )}
       {error && (
         <p role="alert" className="font-body text-body-md text-error">
           {error}

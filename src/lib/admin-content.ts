@@ -146,6 +146,7 @@ export async function getCourseOptions(): Promise<CourseOption[]> {
 }
 
 export type AdminResource = {
+  updatedAt: string;
   id: string;
   title: string;
   type: "pdf" | "poster" | "worksheet" | "audio";
@@ -166,7 +167,7 @@ export async function getAdminResource(id: string): Promise<AdminResource | null
   const { data, error } = await createAdminClient()
     .from("resources")
     .select(
-      "id, title, type, description, course_id, lesson_id, status, file_path, file_name, size_bytes, cover_path, cover_source_path, cover_crop, allow_download",
+      "id, title, type, description, course_id, lesson_id, status, file_path, file_name, size_bytes, cover_path, cover_source_path, cover_crop, allow_download, updated_at",
     )
     .eq("id", id)
     .maybeSingle();
@@ -185,6 +186,7 @@ export async function getAdminResource(id: string): Promise<AdminResource | null
     sizeBytes: data.size_bytes,
     cover: toPickedImage(data.cover_path, data.cover_source_path, data.cover_crop),
     allowDownload: data.allow_download,
+    updatedAt: data.updated_at,
   };
 }
 
@@ -203,6 +205,7 @@ export async function listLessonResources(lessonId: string): Promise<LessonResou
 }
 
 export type AdminLesson = {
+  updatedAt: string;
   id: string;
   position: number;
   title: string;
@@ -219,6 +222,7 @@ export type AdminLesson = {
 export type CourseResource = ResourceRow & { lessonId: string | null; lessonTitle: string | null };
 
 export type AdminCourse = CourseRow & {
+  updatedAt: string;
   thumbnail: PickedImage | null;
   lessons: AdminLesson[];
   resources: CourseResource[];
@@ -232,8 +236,8 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     db
       .from("courses")
       .select(
-        `id, slug, title, description, topic, thumbnail_path, thumbnail_source_path, thumbnail_crop, status,
-         lessons(id, position, title, description, status, duration_seconds, thumbnail_path, thumbnail_source_path,
+        `id, slug, title, description, topic, thumbnail_path, thumbnail_source_path, thumbnail_crop, status, updated_at,
+         lessons(id, position, updated_at, title, description, status, duration_seconds, thumbnail_path, thumbnail_source_path,
            thumbnail_crop, is_free_preview, resources(type)),
          resources(id, title, type, status, file_name, size_bytes, lesson_id, lessons(title, position))`,
       )
@@ -248,6 +252,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
 
   const lessons: AdminLesson[] = c.lessons.map((l) => ({
     id: l.id,
+    updatedAt: l.updated_at,
     position: l.position,
     title: l.title,
     description: l.description,
@@ -284,6 +289,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     topic: c.topic,
     thumbnailPath: c.thumbnail_path,
     thumbnail: toPickedImage(c.thumbnail_path, c.thumbnail_source_path, c.thumbnail_crop),
+    updatedAt: c.updated_at,
     status: c.status as Status,
     lessonCount: lessons.length,
     enrolled: stats.enrolled.get(c.id) ?? 0,

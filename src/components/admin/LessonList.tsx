@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteLesson, saveLesson, setFreePreview } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
+import { DiscardConfirm, DraftChip, DraftNotice } from "@/components/admin/DraftNotice";
 import { ImagePicker } from "@/components/admin/ImagePicker";
+import { isStale, useDraft } from "@/components/admin/useDraft";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Thumbnail } from "@/components/ui/Thumbnail";
@@ -16,14 +18,42 @@ import { saveWithImage } from "@/lib/thumbnail-upload";
 
 const number = new Intl.NumberFormat("en-IN");
 
+type LessonFields = { title: string; description: string; status: "draft" | "published" };
+
 function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; courseId: string; onDone: () => void }) {
   const router = useRouter();
-  const [title, setTitle] = useState(lesson.title);
-  const [description, setDescription] = useState(lesson.description);
-  const [status, setStatus] = useState(lesson.status);
+  const server: LessonFields = { title: lesson.title, description: lesson.description, status: lesson.status };
+  const [title, setTitle] = useState(server.title);
+  const [description, setDescription] = useState(server.description);
+  const [status, setStatus] = useState(server.status);
   const [image, setImage] = useState<PendingImage | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState(false);
+
+  const fields: LessonFields = { title, description, status };
+  const dirty = image !== null || JSON.stringify(fields) !== JSON.stringify(server);
+  const draft = useDraft<LessonFields>({
+    form: "lesson",
+    id: lesson.id,
+    baseUpdatedAt: lesson.updatedAt,
+    fields,
+    image,
+    dirty,
+    onRestore: ({ fields: f, image: i }) => {
+      setTitle(f.title);
+      setDescription(f.description);
+      setStatus(f.status);
+      setImage(i);
+    },
+  });
+
+  function reset() {
+    setTitle(server.title);
+    setDescription(server.description);
+    setStatus(server.status);
+    setImage(null);
+  }
 
   async function submit() {
     setError("");
@@ -36,6 +66,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
         setError(result.error);
         return;
       }
+      await draft.clear();
       onDone();
       router.refresh();
     } catch {
@@ -53,6 +84,16 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
         void submit();
       }}
     >
+      {draft.restored && (
+        <DraftNotice
+          savedAt={draft.restored.savedAt}
+          stale={isStale(draft.restored, lesson.updatedAt)}
+          onDiscard={() => {
+            void draft.discard();
+            reset();
+          }}
+        />
+      )}
       <Field label="Video Title" htmlFor={`edit-title-${lesson.id}`}>
         <input
           id={`edit-title-${lesson.id}`}
@@ -90,8 +131,16 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
           {error}
         </p>
       )}
+      {confirming && (
+        <DiscardConfirm
+          onKeep={() => setConfirming(false)}
+          onDiscard={() => {
+            void draft.discard().then(onDone);
+          }}
+        />
+      )}
       <div className="flex justify-end gap-gutter-sm">
-        <button type="button" onClick={onDone} className={secondaryButton}>
+        <button type="button" onClick={() => (dirty ? setConfirming(true) : onDone())} className={secondaryButton}>
           Cancel
         </button>
         <button type="submit" disabled={saving} className={primaryButton}>
@@ -254,6 +303,7 @@ export function LessonList({
                       className={rowAction}
                     >
                       <Icon name="edit" className="text-title-md" />
+                      <DraftChip form="lesson" id={lesson.id} />
                     </button>
                     <button
                       type="button"

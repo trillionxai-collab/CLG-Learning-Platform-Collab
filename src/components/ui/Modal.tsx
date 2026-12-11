@@ -37,6 +37,12 @@ export function Modal({
       onClose={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
+      // Escape asks the owner (a form may want to confirm) instead of closing at once.
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
