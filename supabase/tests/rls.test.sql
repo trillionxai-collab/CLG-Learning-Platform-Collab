@@ -541,7 +541,7 @@ select results_eq(
   $$ values
      ('avatars'::text, false, 2097152::bigint, array['image/jpeg', 'image/png', 'image/webp']::text[]),
      ('resources'::text, false, 1073741824::bigint, array['application/pdf', 'image/png', 'image/jpeg', 'audio/mpeg']::text[]),
-     ('thumbnails'::text, true, 2097152::bigint, array['image/jpeg', 'image/png', 'image/webp']::text[]) $$,
+     ('thumbnails'::text, true, 5242880::bigint, array['image/jpeg', 'image/png', 'image/webp']::text[]) $$,
   'buckets: thumbnails public; resources and avatars private; limits and types'
 );
 

@@ -93,7 +93,9 @@ export type Database = {
           slug: string
           sort_order: number
           status: string
+          thumbnail_crop: Json | null
           thumbnail_path: string | null
+          thumbnail_source_path: string | null
           title: string
           topic: string
           updated_at: string
@@ -105,7 +107,9 @@ export type Database = {
           slug: string
           sort_order?: number
           status?: string
+          thumbnail_crop?: Json | null
           thumbnail_path?: string | null
+          thumbnail_source_path?: string | null
           title: string
           topic: string
           updated_at?: string
@@ -117,7 +121,9 @@ export type Database = {
           slug?: string
           sort_order?: number
           status?: string
+          thumbnail_crop?: Json | null
           thumbnail_path?: string | null
+          thumbnail_source_path?: string | null
           title?: string
           topic?: string
           updated_at?: string
@@ -180,7 +186,9 @@ export type Database = {
           is_free_preview: boolean
           position: number
           status: string
+          thumbnail_crop: Json | null
           thumbnail_path: string | null
+          thumbnail_source_path: string | null
           title: string
           updated_at: string
         }
@@ -194,7 +202,9 @@ export type Database = {
           is_free_preview?: boolean
           position: number
           status?: string
+          thumbnail_crop?: Json | null
           thumbnail_path?: string | null
+          thumbnail_source_path?: string | null
           title: string
           updated_at?: string
         }
@@ -208,7 +218,9 @@ export type Database = {
           is_free_preview?: boolean
           position?: number
           status?: string
+          thumbnail_crop?: Json | null
           thumbnail_path?: string | null
+          thumbnail_source_path?: string | null
           title?: string
           updated_at?: string
         }
@@ -342,7 +354,9 @@ export type Database = {
         Row: {
           allow_download: boolean
           course_id: string | null
+          cover_crop: Json | null
           cover_path: string | null
+          cover_source_path: string | null
           created_at: string
           description: string
           file_name: string
@@ -358,7 +372,9 @@ export type Database = {
         Insert: {
           allow_download?: boolean
           course_id?: string | null
+          cover_crop?: Json | null
           cover_path?: string | null
+          cover_source_path?: string | null
           created_at?: string
           description?: string
           file_name: string
@@ -374,7 +390,9 @@ export type Database = {
         Update: {
           allow_download?: boolean
           course_id?: string | null
+          cover_crop?: Json | null
           cover_path?: string | null
+          cover_source_path?: string | null
           created_at?: string
           description?: string
           file_name?: string
