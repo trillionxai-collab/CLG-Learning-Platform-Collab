@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CourseFormButton } from "@/components/admin/CourseForm";
 import { PublishToggle } from "@/components/admin/PublishToggle";
+import { ResourceTable } from "@/components/admin/ResourceTable";
 import { UploadVideoButton } from "@/components/admin/UploadVideoButton";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
@@ -10,7 +11,7 @@ import { Thumbnail } from "@/components/ui/Thumbnail";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getContentLibrary, type ResourceRow, type VideoRow } from "@/lib/admin-content";
 import { freePreviewLabel, videoLevelsLabel } from "@/lib/content-utils";
-import { formatBytes, formatClock, formatDate } from "@/lib/format";
+import { formatClock, formatDate } from "@/lib/format";
 
 const number = new Intl.NumberFormat("en-IN");
 
@@ -21,13 +22,6 @@ const FILTERS = [
   { value: "published", label: "Published" },
   { value: "draft", label: "Unpublished" },
 ];
-const TYPE_LABELS: Record<string, string> = {
-  pdf: "PDF Guide",
-  poster: "Awareness Poster",
-  worksheet: "Worksheet",
-  audio: "Audio Guide",
-};
-
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
 }
@@ -193,37 +187,7 @@ function CoursesTab({ courses }: { courses: Awaited<ReturnType<typeof getContent
 
 function ResourcesTab({ resources }: { resources: ResourceRow[] }) {
   if (resources.length === 0) return <Empty>No resources yet. Use Add Resource to upload a PDF, poster, worksheet or audio guide.</Empty>;
-  return (
-    <Table label="Resources" head={["Resource", "Type", "Status", "Publish", ""]}>
-      {resources.map((r) => (
-        <tr key={r.id}>
-          <td className={td}>
-            <p className="font-title text-title-sm text-on-surface">{r.title}</p>
-            <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-              {r.fileName} • {formatBytes(r.sizeBytes)}
-              {r.courseTitle && ` • ${r.courseTitle}`}
-            </p>
-          </td>
-          <td className={`${td} font-body text-body-md text-on-surface`}>{TYPE_LABELS[r.type] ?? r.type}</td>
-          <td className={td}>
-            <StatusBadge status={r.status} />
-          </td>
-          <td className={td}>
-            <PublishToggle kind="resource" id={r.id} title={r.title} status={r.status} />
-          </td>
-          <td className={td}>
-            <Link
-              href={`/admin/content/resources/${r.id}`}
-              aria-label={`Edit ${r.title}`}
-              className="inline-flex rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
-            >
-              <Icon name="edit" className="text-title-md" />
-            </Link>
-          </td>
-        </tr>
-      ))}
-    </Table>
-  );
+  return <ResourceTable resources={resources} showCourse />;
 }
 
 export default async function ContentLibraryPage({ searchParams }: PageProps<"/admin/content">) {

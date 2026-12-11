@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteLesson, reorderLessons, saveLesson } from "@/app/admin/actions";
+import { deleteLesson, saveLesson, setFreePreview } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { ImagePicker } from "@/components/admin/ImagePicker";
 import { Icon } from "@/components/ui/Icon";
@@ -14,13 +15,6 @@ import type { PendingImage } from "@/lib/image-crop";
 import { saveWithImage } from "@/lib/thumbnail-upload";
 
 const number = new Intl.NumberFormat("en-IN");
-
-function statusLine(lesson: AdminLesson): string {
-  const views = `${number.format(lesson.views)} ${lesson.views === 1 ? "view" : "views"}`;
-  return lesson.status === "published"
-    ? `Published • ${views} • ${lesson.attachments}`
-    : `Unpublished • Draft • ${lesson.attachments}`;
-}
 
 function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; courseId: string; onDone: () => void }) {
   const router = useRouter();
@@ -108,42 +102,41 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
   );
 }
 
+const rowAction =
+  "inline-flex items-center justify-center rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container";
+
 /**
- * AD2d's video list: reorder with the arrows then "Save Changes", choose the
- * free preview (one per course), edit details inline, delete a video.
+ * AD2d's video list. The order lives in `CourseManager` (moved with the
+ * arrows, saved from the page header). Each row: free preview, add a
+ * resource to this video, edit details inline, delete.
  */
 export function LessonList({
   courseId,
   lessons,
+  order,
+  onMove,
   editId = null,
 }: {
   courseId: string;
   lessons: AdminLesson[];
+  /** Lesson ids in the order shown. */
+  order: string[];
+  onMove: (index: number, delta: -1 | 1) => void;
   /** A lesson to open for editing on load (the library's edit link). */
   editId?: string | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [order, setOrder] = useState(lessons.map((l) => l.id));
   const [editing, setEditing] = useState<string | null>(editId);
   const [deleting, setDeleting] = useState<AdminLesson | null>(null);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const byId = new Map(lessons.map((l) => [l.id, l]));
   const ordered = order.flatMap((id) => byId.get(id) ?? []);
-  const dirty = order.some((id, index) => id !== lessons[index]?.id);
-
-  function move(index: number, delta: -1 | 1) {
-    const next = [...order];
-    [next[index], next[index + delta]] = [next[index + delta], next[index]];
-    setOrder(next);
-    setMessage("");
-  }
+  const coursePage = `/admin/content/courses/${courseId}`;
 
   function run(task: () => Promise<{ ok: true } | { ok: false; error: string }>, done?: () => void) {
     setError("");
-    setMessage("");
     startTransition(async () => {
       try {
         const result = await task();
@@ -159,46 +152,17 @@ export function LessonList({
     });
   }
 
-  const toggleFreePreview = (lesson: AdminLesson) =>
-    run(() =>
-      saveLesson({
-        id: lesson.id,
-        title: lesson.title,
-        description: lesson.description,
-        status: lesson.status,
-        isFreePreview: !lesson.isFreePreview,
-      }),
-    );
-
   return (
-    <section aria-label="Course videos" className="flex flex-col gap-gutter-sm">
-      <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-        <div>
-          <h2 className="font-headline text-headline-sm text-on-surface">Course Videos ({lessons.length})</h2>
-          <p className="font-body text-body-sm text-on-surface-variant">
-            Reorder videos, pick an optional free preview, or remove videos from this course
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={!dirty || pending}
-          onClick={() =>
-            run(
-              () => reorderLessons({ courseId, orderedIds: order }),
-              () => setMessage("Order saved"),
-            )
-          }
-          className={primaryButton}
-        >
-          Save Changes
-        </button>
+    <section aria-labelledby="course-videos" className="flex flex-col gap-gutter-sm">
+      <div>
+        <h2 id="course-videos" className="font-headline text-headline-sm text-on-surface">
+          Course Videos ({lessons.length})
+        </h2>
+        <p className="font-body text-body-sm text-on-surface-variant">
+          Reorder videos, pick an optional free preview, or remove videos from this course
+        </p>
       </div>
 
-      {message && (
-        <p role="status" className="font-body text-body-md text-success">
-          {message}
-        </p>
-      )}
       {error && (
         <p role="alert" className="font-body text-body-md text-error">
           {error}
@@ -210,76 +174,103 @@ export function LessonList({
           No videos yet. Use Add Video to upload the first one.
         </p>
       ) : (
-        <ol className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant">
-          {ordered.map((lesson, index) => (
-            <li key={lesson.id} id={`lesson-${lesson.id}`}>
-              <div className="flex flex-wrap items-center gap-gutter-sm p-gutter-md md:flex-nowrap">
-                <div className="flex flex-col">
-                  <button
-                    type="button"
-                    aria-label={`Move ${lesson.title} up`}
-                    disabled={index === 0}
-                    onClick={() => move(index, -1)}
-                    className="rounded-full p-0.5 text-on-surface-variant hover:bg-surface-container disabled:opacity-30"
-                  >
-                    <Icon name="arrow_upward" className="text-title-md" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Move ${lesson.title} down`}
-                    disabled={index === ordered.length - 1}
-                    onClick={() => move(index, 1)}
-                    className="rounded-full p-0.5 text-on-surface-variant hover:bg-surface-container disabled:opacity-30"
-                  >
-                    <Icon name="arrow_downward" className="text-title-md" />
-                  </button>
-                </div>
-                <span className="w-5 text-center font-label text-label-lg tabular-nums text-on-surface-variant">
-                  {index + 1}
-                </span>
-                <Thumbnail path={lesson.thumbnail?.path ?? null} alt="" className="w-28 shrink-0 rounded-sm">
-                  <span className="absolute bottom-1 right-1 rounded-sm bg-on-surface/80 px-1 font-mono text-mono-sm tabular-nums text-surface">
-                    {lesson.durationSeconds > 0 ? formatClock(lesson.durationSeconds) : "--:--"}
+        <ol aria-label="Course videos" className="flex flex-col gap-gutter-sm">
+          {ordered.map((lesson, index) => {
+            const views = `${number.format(lesson.views)} ${lesson.views === 1 ? "view" : "views"}`;
+            return (
+              <li
+                key={lesson.id}
+                id={`lesson-${lesson.id}`}
+                className="overflow-hidden rounded-md border border-outline-variant bg-surface"
+              >
+                <div className="flex flex-wrap items-center gap-gutter-sm p-gutter-sm md:flex-nowrap md:p-gutter-md">
+                  <div className="flex flex-col md:flex-row">
+                    <button
+                      type="button"
+                      aria-label={`Move ${lesson.title} up`}
+                      disabled={index === 0}
+                      onClick={() => onMove(index, -1)}
+                      className="rounded-full p-0.5 text-on-surface-variant hover:bg-surface-container disabled:opacity-30"
+                    >
+                      <Icon name="arrow_upward" className="text-title-md" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${lesson.title} down`}
+                      disabled={index === ordered.length - 1}
+                      onClick={() => onMove(index, 1)}
+                      className="rounded-full p-0.5 text-on-surface-variant hover:bg-surface-container disabled:opacity-30"
+                    >
+                      <Icon name="arrow_downward" className="text-title-md" />
+                    </button>
+                  </div>
+                  <span className="w-5 text-center font-label text-label-lg tabular-nums text-on-surface-variant">
+                    {index + 1}
                   </span>
-                </Thumbnail>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-title text-title-sm text-on-surface">{lesson.title}</p>
-                  <p className="font-body text-body-sm tabular-nums text-on-surface-variant">{statusLine(lesson)}</p>
+                  <Thumbnail path={lesson.thumbnail?.path ?? null} alt="" className="w-24 shrink-0 rounded-sm md:w-28">
+                    <span className="absolute bottom-1 right-1 rounded-sm bg-on-surface/80 px-1 font-mono text-mono-sm tabular-nums text-surface">
+                      {lesson.durationSeconds > 0 ? formatClock(lesson.durationSeconds) : "--:--"}
+                    </span>
+                  </Thumbnail>
+                  <div className="min-w-0 flex-1 basis-40">
+                    <p className="line-clamp-2 font-title text-title-sm text-on-surface">{lesson.title}</p>
+                    {lesson.isFreePreview && (
+                      <span className="mt-gutter-xs inline-flex rounded-full bg-primary-container px-gutter-sm py-0.5 font-label text-label-sm text-on-primary-container">
+                        Free Preview
+                      </span>
+                    )}
+                    <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
+                      {lesson.status === "published" ? `Published • ${views}` : "Unpublished • Draft"} •{" "}
+                      <a href="#resources" className="hover:text-on-surface hover:underline">
+                        {lesson.attachments}
+                      </a>
+                    </p>
+                  </div>
+                  <div className="flex w-full items-center gap-gutter-xs border-t border-outline-variant pt-gutter-sm md:w-auto md:shrink-0 md:border-0 md:pt-0">
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => run(() => setFreePreview({ courseId, lessonId: lesson.isFreePreview ? null : lesson.id }))}
+                      className={`mr-auto shrink-0 rounded-full px-gutter-md py-gutter-xs font-label text-label-md md:mr-gutter-xs ${
+                        lesson.isFreePreview
+                          ? "bg-primary-container text-on-primary-container"
+                          : "border border-outline-variant text-on-surface hover:bg-surface-container"
+                      }`}
+                    >
+                      {lesson.isFreePreview ? "Free Preview Active" : "Set as Free Preview"}
+                    </button>
+                    <Link
+                      href={`/admin/content/resources/new?courseId=${courseId}&lessonId=${lesson.id}&returnTo=${encodeURIComponent(coursePage)}`}
+                      aria-label={`Add resource to ${lesson.title}`}
+                      title="Add resource"
+                      className={rowAction}
+                    >
+                      <Icon name="note_add" className="text-title-md" />
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label={`Edit ${lesson.title}`}
+                      onClick={() => setEditing(editing === lesson.id ? null : lesson.id)}
+                      className={rowAction}
+                    >
+                      <Icon name="edit" className="text-title-md" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${lesson.title}`}
+                      onClick={() => setDeleting(lesson)}
+                      className="inline-flex rounded-full p-gutter-xs text-error hover:bg-error-container"
+                    >
+                      <Icon name="delete" className="text-title-md" />
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => toggleFreePreview(lesson)}
-                  className={`shrink-0 rounded-full px-gutter-md py-gutter-xs font-label text-label-md ${
-                    lesson.isFreePreview
-                      ? "bg-primary-container text-on-primary-container"
-                      : "border border-outline-variant text-on-surface hover:bg-surface-container"
-                  }`}
-                >
-                  {lesson.isFreePreview ? "Free Preview Active" : "Set as Free Preview"}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Edit ${lesson.title}`}
-                  onClick={() => setEditing(editing === lesson.id ? null : lesson.id)}
-                  className="rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
-                >
-                  <Icon name="edit" className="text-title-md" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete ${lesson.title}`}
-                  onClick={() => setDeleting(lesson)}
-                  className="rounded-full p-gutter-xs text-error hover:bg-error-container"
-                >
-                  <Icon name="delete" className="text-title-md" />
-                </button>
-              </div>
-              {editing === lesson.id && (
-                <LessonEditor lesson={lesson} courseId={courseId} onDone={() => setEditing(null)} />
-              )}
-            </li>
-          ))}
+                {editing === lesson.id && (
+                  <LessonEditor lesson={lesson} courseId={courseId} onDone={() => setEditing(null)} />
+                )}
+              </li>
+            );
+          })}
         </ol>
       )}
 

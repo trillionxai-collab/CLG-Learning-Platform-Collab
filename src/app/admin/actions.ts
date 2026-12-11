@@ -535,6 +535,38 @@ export async function setPublished(input: {
   return { ok: true };
 }
 
+/**
+ * AD2d's free preview card. With a video, it becomes the course's one free
+ * preview (the database function clears the others); with null, the current
+ * preview is turned off.
+ */
+export async function setFreePreview(input: { courseId: string; lessonId: string | null }): Promise<Done | Failure> {
+  await requireAdmin();
+  const parsed = z.object({ courseId: uuid, lessonId: uuid.nullable() }).safeParse(input);
+  if (!parsed.success) return fail("Could not change the free preview.");
+  const { courseId, lessonId } = parsed.data;
+  const db = createAdminClient();
+
+  let target: { id: string; enabled: boolean } | null = null;
+  if (lessonId) {
+    const lesson = await db.from("lessons").select("course_id").eq("id", lessonId).maybeSingle();
+    if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
+    if (lesson.data?.course_id !== courseId) return fail("That video is not in this course.");
+    target = { id: lessonId, enabled: true };
+  } else {
+    const current = await db.from("lessons").select("id").eq("course_id", courseId).eq("is_free_preview", true);
+    if (current.error) throw new Error(`Could not load the free preview: ${current.error.message}`);
+    if (current.data[0]) target = { id: current.data[0].id, enabled: false };
+  }
+
+  if (target) {
+    const { error } = await db.rpc("set_lesson_free_preview", { p_lesson_id: target.id, p_enabled: target.enabled });
+    if (error) throw new Error(`Could not set free preview: ${error.message}`);
+  }
+  refreshContent();
+  return { ok: true };
+}
+
 /** AD2b's "Lesson Resources" list, refreshed after "+ Attach Resource" in another tab. */
 export async function lessonResources(lessonId: string): Promise<LessonResource[]> {
   await requireAdmin();

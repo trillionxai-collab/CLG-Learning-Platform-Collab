@@ -46,8 +46,11 @@ export function ResourceForm({
   initialCourseId = "",
   initialLessonId = "",
   resource,
+  returnTo = "/admin/content?tab=resources",
 }: {
   courses: CourseOption[];
+  /** Where back, save and delete go (already checked with `safeReturnTo`). */
+  returnTo?: string;
   initialCourseId?: string;
   initialLessonId?: string;
   resource?: AdminResource;
@@ -98,7 +101,8 @@ export function ResourceForm({
         setError(result.error);
         return;
       }
-      router.push("/admin/content?tab=resources");
+      router.push(returnTo);
+      router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -113,13 +117,15 @@ export function ResourceForm({
     <img src={publicUrl("thumbnails", resource.cover.path)} alt="" className="absolute inset-0 h-full w-full object-cover" />
   ) : undefined;
 
-  const deleteButton = resource && <DeleteResourceButton id={resource.id} title={resource.title} disabled={saving} />;
+  const deleteButton = resource && (
+    <DeleteResourceButton id={resource.id} title={resource.title} disabled={saving} returnTo={returnTo} />
+  );
 
   return (
     <UploadPageLayout
       title={resource ? "Edit Resource" : "Upload Resource"}
-      backHref="/admin/content?tab=resources"
-      backLabel="Back to Content Library"
+      backHref={returnTo}
+      backLabel={returnTo.startsWith("/admin/content/courses/") ? "Back to course videos" : "Back to Content Library"}
       actions={
         resource ? (
           <>

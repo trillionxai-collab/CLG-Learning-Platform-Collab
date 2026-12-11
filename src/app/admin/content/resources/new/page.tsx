@@ -1,6 +1,7 @@
 import { ResourceForm } from "@/components/admin/ResourceForm";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getCourseOptions } from "@/lib/admin-content";
+import { safeReturnTo } from "@/lib/return-to";
 
 /** AD2c: upload a resource (PDF, poster, worksheet or audio guide). */
 export default async function UploadResourcePage({ searchParams }: PageProps<"/admin/content/resources/new">) {
@@ -18,6 +19,7 @@ export default async function UploadResourcePage({ searchParams }: PageProps<"/a
       courses={courses}
       initialCourseId={course?.id ?? ""}
       initialLessonId={course?.lessons.some((l) => l.id === wantedLesson) ? wantedLesson : ""}
+      returnTo={safeReturnTo(params.returnTo, "/admin/content?tab=resources")}
     />
   );
 }

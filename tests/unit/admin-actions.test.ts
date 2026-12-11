@@ -74,6 +74,7 @@ describe("admin actions when the caller is not an admin", () => {
     ["deleteResource", async () => (await import("@/app/admin/actions")).deleteResource(ID)],
     ["setPublished", async () => (await import("@/app/admin/actions")).setPublished({ kind: "course", id: ID, status: "published" })],
     ["lessonResources", async () => (await import("@/app/admin/actions")).lessonResources(ID)],
+    ["setFreePreview", async () => (await import("@/app/admin/actions")).setFreePreview({ courseId: ID, lessonId: null })],
   ];
 
   it.each(calls)("%s rejects before any query", async (_name, call) => {
@@ -437,5 +438,45 @@ describe("lessonResources", () => {
     expect(await lessonResources(ID)).toEqual([{ id: ID, title: "Guide", type: "pdf" }]);
     expect(eq).toHaveBeenCalledWith("lesson_id", ID);
     expect(order).toHaveBeenCalledWith("title");
+  });
+});
+
+describe("setFreePreview", () => {
+  const OTHER = "223e4567-e89b-42d3-a456-426614174000";
+
+  it("refuses a video of another course without touching the preview", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi.fn();
+    const maybeSingle = vi.fn().mockResolvedValue({ data: { course_id: OTHER }, error: null });
+    const eq = vi.fn(() => ({ maybeSingle }));
+    createAdminClient.mockReturnValue({ from: vi.fn(() => ({ select: vi.fn(() => ({ eq })) })), rpc });
+    const { setFreePreview } = await import("@/app/admin/actions");
+    expect(await setFreePreview({ courseId: ID, lessonId: ID })).toEqual({ ok: false, error: "That video is not in this course." });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("sets the chosen video as the preview", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    const maybeSingle = vi.fn().mockResolvedValue({ data: { course_id: ID }, error: null });
+    createAdminClient.mockReturnValue({
+      from: vi.fn(() => ({ select: vi.fn(() => ({ eq: vi.fn(() => ({ maybeSingle })) })) })),
+      rpc,
+    });
+    const { setFreePreview } = await import("@/app/admin/actions");
+    expect(await setFreePreview({ courseId: ID, lessonId: OTHER })).toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith("set_lesson_free_preview", { p_lesson_id: OTHER, p_enabled: true });
+  });
+
+  it("turning it off clears the course's current preview", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    const select = vi.fn(() => ({
+      eq: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ data: [{ id: OTHER }], error: null }) })),
+    }));
+    createAdminClient.mockReturnValue({ from: vi.fn(() => ({ select })), rpc });
+    const { setFreePreview } = await import("@/app/admin/actions");
+    expect(await setFreePreview({ courseId: ID, lessonId: null })).toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith("set_lesson_free_preview", { p_lesson_id: OTHER, p_enabled: false });
   });
 });

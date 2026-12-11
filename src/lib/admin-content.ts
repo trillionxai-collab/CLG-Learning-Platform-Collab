@@ -215,7 +215,14 @@ export type AdminLesson = {
   attachments: string;
 };
 
-export type AdminCourse = CourseRow & { thumbnail: PickedImage | null; lessons: AdminLesson[] };
+/** A resource on the course page (AD2d), with the video it is attached to. */
+export type CourseResource = ResourceRow & { lessonId: string | null; lessonTitle: string | null };
+
+export type AdminCourse = CourseRow & {
+  thumbnail: PickedImage | null;
+  lessons: AdminLesson[];
+  resources: CourseResource[];
+};
 
 /** One course with all its lessons (drafts too) by position, or null. */
 export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
@@ -227,7 +234,8 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
       .select(
         `id, slug, title, description, topic, thumbnail_path, thumbnail_source_path, thumbnail_crop, status,
          lessons(id, position, title, description, status, duration_seconds, thumbnail_path, thumbnail_source_path,
-           thumbnail_crop, is_free_preview, resources(type))`,
+           thumbnail_crop, is_free_preview, resources(type)),
+         resources(id, title, type, status, file_name, size_bytes, lesson_id, lessons(title, position))`,
       )
       .eq("id", id)
       .order("position", { referencedTable: "lessons" })
@@ -251,6 +259,23 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     attachments: attachmentsLine(l.resources.map((r) => r.type)),
   }));
   const preview = lessons.find((l) => l.isFreePreview);
+  // Whole-course resources first, then by video position, then by title.
+  const resources: CourseResource[] = [...c.resources]
+    .sort(
+      (a, b) =>
+        (a.lessons?.position ?? -1) - (b.lessons?.position ?? -1) || a.title.localeCompare(b.title),
+    )
+    .map((r) => ({
+      id: r.id,
+      title: r.title,
+      type: r.type,
+      status: r.status as Status,
+      fileName: r.file_name,
+      sizeBytes: r.size_bytes,
+      courseTitle: c.title,
+      lessonId: r.lesson_id,
+      lessonTitle: r.lessons?.title ?? null,
+    }));
   return {
     id: c.id,
     slug: c.slug,
@@ -264,5 +289,6 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     enrolled: stats.enrolled.get(c.id) ?? 0,
     freePreview: preview ? { title: preview.title, durationSeconds: preview.durationSeconds } : null,
     lessons,
+    resources,
   };
 }

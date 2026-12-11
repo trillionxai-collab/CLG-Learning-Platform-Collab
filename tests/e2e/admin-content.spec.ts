@@ -348,7 +348,9 @@ test("marking lesson 2 as the free preview clears lesson 1", async ({ page }) =>
     { title: "Level 2", is_free_preview: true },
   ]);
 
-  await expect(page.getByText("Enabled • Level 2 (05:00)")).toBeVisible();
+  const lesson2 = await lessonByTitle("Level 2");
+  await expect(page.getByLabel("Selected Preview Video")).toHaveValue(lesson2.id);
+  await expect(page.getByRole("option", { name: "2. Level 2 (05:00)" })).toBeAttached();
 });
 
 test("reordering lessons changes the order the learner sees", async ({ page }) => {
@@ -365,6 +367,51 @@ test("reordering lessons changes the order the learner sees", async ({ page }) =
   const lessons = learnerPage.getByRole("list", { name: "Lessons" }).getByRole("listitem");
   await expect(lessons.nth(0)).toContainText("Level 2");
   await expect(lessons.nth(1)).toContainText("Level 1");
+});
+
+test("course page matches AD2d", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/admin/content/courses/${courseId}`);
+  await expect(page.getByRole("heading", { name: "Manage Course Videos" })).toBeVisible();
+
+  // The order is saved from the header.
+  const save = page.getByRole("button", { name: "Save Changes" });
+  await expect(save).toBeInViewport();
+  await expect(save).toBeDisabled();
+  const rows = page.getByRole("list", { name: "Course videos" }).getByRole("listitem");
+  await expect(rows.nth(1)).toContainText("Level 1"); // the reorder test above put Level 2 first
+  await page.getByRole("button", { name: "Move Level 1 up" }).click();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText("Order saved")).toBeVisible();
+  await expect(save).toBeDisabled();
+
+  // Free preview off: no video is the preview.
+  const preview = page.getByRole("switch", { name: "Optional Free Preview Video" });
+  await expect(preview).toBeChecked();
+  await preview.click();
+  await expect(preview).not.toBeChecked();
+  await expect(page.getByText("Disabled • Only Platform Pass learners can watch")).toBeVisible();
+  await expect.poll(async () => (await db().from("lessons").select("id").eq("course_id", courseId).eq("is_free_preview", true)).data?.length).toBe(0);
+  await expect(page.getByRole("button", { name: "Set as Free Preview" })).toHaveCount(2);
+
+  // On again: nothing is saved until a video is chosen.
+  await preview.click();
+  const select = page.getByLabel("Selected Preview Video");
+  await expect(select).toHaveValue("");
+  await select.selectOption({ label: "2. Level 2 (05:00)" });
+  await expect(page.getByText("Enabled • Non-enrolled learners can preview")).toBeVisible();
+  await expect.poll(async () => (await lessonByTitle("Level 2")).is_free_preview).toBe(true);
+  const two = rows.filter({ hasText: "Level 2" });
+  await expect(two.getByText("Free Preview", { exact: true })).toBeVisible();
+  await expect(two.getByRole("button", { name: "Free Preview Active" })).toBeVisible();
+
+  // Mobile: a shorter title and "Save Order".
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("heading", { name: "Course Videos", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save Order" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 test("a 1 MB PDF resource assigned to the course shows in the learner's Resources tab", async ({ page }) => {

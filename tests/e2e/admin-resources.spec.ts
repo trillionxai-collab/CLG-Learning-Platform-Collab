@@ -275,6 +275,62 @@ test("editing the title shows it to learners and keeps the file and cover", asyn
   await expect(list).not.toContainText(TITLE);
 });
 
+test("resources are managed from the course page", async () => {
+  const coursePage = `/admin/content/courses/${courseId}`;
+  const ATTACHED = `Level Notes ${RUN}`;
+  await page.goto(coursePage);
+  const section = page.getByRole("region", { name: "Resources" });
+  const seeded = section.getByRole("row").filter({ hasText: NEW_TITLE });
+  await expect(seeded).toContainText("Whole course");
+  await expect(seeded).toContainText("Published");
+
+  // "+ Add Resource" opens the form with the course chosen, and comes back.
+  await section.getByRole("link", { name: "Add Resource" }).click();
+  await expect(page.getByRole("heading", { name: "Upload Resource" })).toBeVisible();
+  await expect(page.getByLabel("Assign to Topic / Course")).toHaveValue(courseId);
+  await page.getByLabel("Resource Title").fill(ATTACHED);
+  await page.getByLabel("Attach to a video (optional)").selectOption({ label: "Only Level" });
+  await page.getByLabel("Resource file").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: pdf("notes") });
+  await expect(fileCard(page)).toContainText("Upload complete (100%)");
+  await page.getByRole("button", { name: "Publish Resource" }).click();
+  await expect(page).toHaveURL(new RegExp(`${coursePage}$`));
+  const added = section.getByRole("row").filter({ hasText: ATTACHED });
+  await expect(added).toContainText("Only Level");
+  const { data: row, error } = await db().from("resources").select("id, file_path, lesson_id").eq("title", ATTACHED).single();
+  if (error) throw error;
+  created.resources.push(row.file_path);
+  expect(row.lesson_id).toBe(lessonId);
+
+  // A video row's "Add resource" picks that video.
+  await page.getByRole("link", { name: "Add resource to Only Level" }).click();
+  await expect(page.getByLabel("Attach to a video (optional)")).toHaveValue(lessonId);
+  await page.getByRole("link", { name: "Back to course videos" }).click();
+  await expect(page).toHaveURL(new RegExp(`${coursePage}$`));
+
+  // Edit from the course page returns there.
+  await added.getByRole("link", { name: `Edit ${ATTACHED}` }).click();
+  await expect(page.getByRole("heading", { name: "Edit Resource" })).toBeVisible();
+  await page.getByLabel("Description").fill("Edited from the course page");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page).toHaveURL(new RegExp(`${coursePage}$`));
+  expect((await db().from("resources").select("description").eq("id", row.id).single()).data?.description).toBe(
+    "Edited from the course page",
+  );
+
+  // The Publish switch in the section.
+  await added.getByRole("switch", { name: `Publish ${ATTACHED}` }).click();
+  await expect(added).toContainText("Unpublished");
+  expect((await db().from("resources").select("status").eq("id", row.id).single()).data?.status).toBe("draft");
+
+  // Delete from the course page: the row and its file go.
+  await added.getByRole("button", { name: `Delete ${ATTACHED}` }).click();
+  await page.getByRole("dialog", { name: "Delete this resource?" }).getByRole("button", { name: "Delete resource" }).click();
+  await expect(page).toHaveURL(new RegExp(`${coursePage}$`));
+  await expect(added).toHaveCount(0);
+  expect((await db().from("resources").select("id").eq("id", row.id)).data).toEqual([]);
+  expect(await exists("resources", row.file_path)).toBe(false);
+});
+
 test("turning off offline download shows Open to learners", async () => {
   let item = (await openLearnerResources()).getByRole("listitem").filter({ hasText: NEW_TITLE });
   await expect(item.getByRole("button", { name: "Download" })).toBeVisible();
