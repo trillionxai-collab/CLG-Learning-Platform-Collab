@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
@@ -21,6 +22,7 @@ const PNG = Buffer.from(
   "base64",
 );
 const pdf = (extra: string) => Buffer.from(`%PDF-1.4\n${extra}`);
+const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(90_000);
@@ -35,6 +37,7 @@ let lessonId = "";
 let resourceId = "";
 let filePath = "";
 let coverPath = "";
+let coverSourcePath = "";
 const created: { resources: string[]; thumbnails: string[] } = { resources: [], thumbnails: [] };
 
 async function exists(bucket: "resources" | "thumbnails", path: string): Promise<boolean> {
@@ -42,6 +45,16 @@ async function exists(bucket: "resources" | "thumbnails", path: string): Promise
   const { data, error } = await db().storage.from(bucket).list(path.slice(0, slash), { search: path.slice(slash + 1) });
   if (error) throw error;
   return data.some((o) => o.name === path.slice(slash + 1));
+}
+
+/** Paths of browser uploads to the thumbnails bucket, recorded from now on. */
+function trackUploads(target: Page): string[] {
+  const paths: string[] = [];
+  target.on("request", (r) => {
+    const match = /\/storage\/v1\/object\/thumbnails\/(.+)$/.exec(r.url());
+    if (r.method() === "POST" && match) paths.push(decodeURIComponent(match[1]));
+  });
+  return paths;
 }
 
 async function resourceRow() {
@@ -187,21 +200,114 @@ test("replacing the file deletes the old object", async () => {
   await expect(page.getByRole("row").filter({ hasText: NEW_TITLE })).toContainText("replacement.pdf");
 });
 
-test("replacing the cover deletes the old cover and keeps the file", async () => {
+test("replacing the cover crops it to 16:9, uploads only on save and deletes the old cover", async () => {
   await page.goto(`/admin/content/resources/${resourceId}`);
-  await page.getByLabel("Replace Cover Preview").setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: PNG });
-  await expect(page.getByText("Upload complete (100%)")).toBeVisible();
+  const uploads = trackUploads(page);
+  await page.getByLabel("Cover Preview").setInputFiles(fixture("portrait.png"));
+  const crop = page.getByRole("dialog", { name: "Crop image" });
+  await expect(crop).toBeVisible();
+  await crop.getByRole("button", { name: "Use this image" }).click();
+  await expect(crop).toBeHidden();
+  await expect(page.getByRole("img", { name: "Cover Preview" })).toBeVisible();
+  expect(uploads).toEqual([]);
+
   await page.getByRole("button", { name: "Save Changes" }).click();
   await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  expect(uploads).toHaveLength(2);
 
   const row = await resourceRow();
+  created.thumbnails.push(row.cover_path!, row.cover_source_path!);
   expect(row.cover_path).not.toBe(coverPath);
-  created.thumbnails.push(row.cover_path!);
+  expect(row.cover_source_path).toBeTruthy();
+  expect(await exists("thumbnails", row.cover_source_path!)).toBe(true);
   expect(await exists("thumbnails", row.cover_path!)).toBe(true);
+  expect((row.cover_crop as { height: number }).height).toBeLessThan(100); // the portrait was cut to 16:9
   expect(await exists("thumbnails", coverPath)).toBe(false);
   expect(row.file_path).toBe(filePath);
   expect(await exists("resources", filePath)).toBe(true);
   coverPath = row.cover_path!;
+  coverSourcePath = row.cover_source_path!;
+});
+
+test("Adjust crop re-crops without choosing the file again", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  const uploads = trackUploads(page);
+  await page.getByRole("button", { name: "Adjust crop" }).click();
+  const crop = page.getByRole("dialog", { name: "Crop image" });
+  await crop.getByLabel("Zoom").fill("1.5");
+  await crop.getByRole("button", { name: "Use this image" }).click();
+  await expect(crop).toBeHidden();
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  expect(uploads).toHaveLength(1);
+
+  const row = await resourceRow();
+  created.thumbnails.push(row.cover_path!);
+  expect(row.cover_path).not.toBe(coverPath);
+  expect(row.cover_source_path).toBe(coverSourcePath);
+  expect(await exists("thumbnails", coverSourcePath)).toBe(true);
+  expect(await exists("thumbnails", coverPath)).toBe(false);
+  expect((row.cover_crop as { width: number }).width).toBeLessThan(100);
+  coverPath = row.cover_path!;
+});
+
+test("cancelling the crop or undoing the change uploads nothing", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  const uploads = trackUploads(page);
+  const preview = page.getByRole("img", { name: "Cover Preview" });
+  await expect(preview).toHaveAttribute("src", new RegExp(coverPath.split("/")[1]));
+
+  await page.getByLabel("Cover Preview").setInputFiles(fixture("wide.png"));
+  const crop = page.getByRole("dialog", { name: "Crop image" });
+  await crop.getByRole("button", { name: "Cancel" }).click();
+  await expect(crop).toBeHidden();
+  await expect(preview).toHaveAttribute("src", new RegExp(coverPath.split("/")[1]));
+
+  await page.getByLabel("Cover Preview").setInputFiles(fixture("wide.png"));
+  await crop.getByRole("button", { name: "Use this image" }).click();
+  await expect(preview).toHaveAttribute("src", /^blob:/);
+  await page.getByRole("button", { name: "Undo change" }).click();
+  await expect(preview).toHaveAttribute("src", new RegExp(coverPath.split("/")[1]));
+
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  expect(uploads).toEqual([]);
+  expect((await resourceRow()).cover_path).toBe(coverPath);
+});
+
+test("a failed save removes the images it uploaded", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  const uploads = trackUploads(page);
+  const failAction = (route: import("@playwright/test").Route) =>
+    route.request().method() === "POST" && route.request().headers()["next-action"]
+      ? route.fulfill({ status: 500, body: "boom" })
+      : route.fallback();
+  await page.route(`**/admin/content/resources/${resourceId}`, failAction);
+  await page.getByLabel("Cover Preview").setInputFiles(fixture("portrait.png"));
+  await page.getByRole("dialog", { name: "Crop image" }).getByRole("button", { name: "Use this image" }).click();
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByText("Something went wrong. Please try again.")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Cover Preview" })).toHaveAttribute("src", /^blob:/);
+  expect(uploads).toHaveLength(2);
+  await expect.poll(async () => (await Promise.all(uploads.map((u) => exists("thumbnails", u)))).some(Boolean)).toBe(false);
+
+  await page.unroute(`**/admin/content/resources/${resourceId}`, failAction);
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  const row = await resourceRow();
+  created.thumbnails.push(row.cover_path!, row.cover_source_path!);
+  expect(row.cover_path).not.toBe(coverPath);
+  coverPath = row.cover_path!;
+  coverSourcePath = row.cover_source_path!;
+});
+
+test("an image over 20 MB is refused before any upload", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  await page
+    .getByLabel("Cover Preview")
+    .setInputFiles({ name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(21 * 1024 * 1024) });
+  await expect(page.getByText("Image must be 20 MB or smaller")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Crop image" })).toHaveCount(0);
 });
 
 test("unpublishing hides the resource from learners", async () => {
@@ -236,6 +342,7 @@ test("deleting asks first, then removes the row, the file and the cover", async 
   expect(data).toEqual([]);
   expect(await exists("resources", filePath)).toBe(false);
   expect(await exists("thumbnails", coverPath)).toBe(false);
+  expect(await exists("thumbnails", coverSourcePath)).toBe(false);
 
   // Gone for learners and for the edit page.
   await openLearnerResources();

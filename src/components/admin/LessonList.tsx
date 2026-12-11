@@ -4,12 +4,14 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteLesson, reorderLessons, saveLesson } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
-import { FileUploader } from "@/components/admin/FileUploader";
+import { ImagePicker } from "@/components/admin/ImagePicker";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import type { AdminLesson } from "@/lib/admin-content";
 import { formatClock } from "@/lib/format";
+import type { PendingImage } from "@/lib/image-crop";
+import { saveWithImage } from "@/lib/thumbnail-upload";
 
 const number = new Intl.NumberFormat("en-IN");
 
@@ -25,8 +27,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
   const [title, setTitle] = useState(lesson.title);
   const [description, setDescription] = useState(lesson.description);
   const [status, setStatus] = useState(lesson.status);
-  const [thumbnailPath, setThumbnailPath] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
+  const [image, setImage] = useState<PendingImage | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -34,14 +35,9 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
     setError("");
     setSaving(true);
     try {
-      const result = await saveLesson({
-        id: lesson.id,
-        title,
-        description,
-        status,
-        isFreePreview: lesson.isFreePreview,
-        thumbnail: thumbnailPath ? { path: thumbnailPath, sourcePath: null, crop: null } : undefined,
-      });
+      const result = await saveWithImage(image, courseId, (thumbnail) =>
+        saveLesson({ id: lesson.id, title, description, status, isFreePreview: lesson.isFreePreview, thumbnail }),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -94,17 +90,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
           <option value="published">Published</option>
         </select>
       </Field>
-      <FileUploader
-        label="Thumbnail"
-        bucket="thumbnails"
-        folder={courseId}
-        accept="image/jpeg,image/png,image/webp"
-        maxBytes={2 * 1024 * 1024}
-        hint="JPG, PNG or WebP up to 2 MB"
-        onUploaded={(file) => setThumbnailPath(file.path)}
-        onCleared={() => setThumbnailPath(undefined)}
-        onBusyChange={setBusy}
-      />
+      <ImagePicker label="Thumbnail" current={lesson.thumbnail} pending={image} onChange={setImage} />
       {error && (
         <p role="alert" className="font-body text-body-md text-error">
           {error}
@@ -114,7 +100,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
         <button type="button" onClick={onDone} className={secondaryButton}>
           Cancel
         </button>
-        <button type="submit" disabled={saving || busy} className={primaryButton}>
+        <button type="submit" disabled={saving} className={primaryButton}>
           Save Video
         </button>
       </div>

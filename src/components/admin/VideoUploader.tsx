@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import type { Upload } from "tus-js-client";
 import { createLessonUpload, saveLesson } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
-import { FileUploader } from "@/components/admin/FileUploader";
+import { ImagePicker } from "@/components/admin/ImagePicker";
 import { Icon } from "@/components/ui/Icon";
 import { formatBytes } from "@/lib/format";
+import type { PendingImage } from "@/lib/image-crop";
+import { saveWithImage } from "@/lib/thumbnail-upload";
 
 type Phase = "idle" | "uploading" | "interrupted" | "done";
 
@@ -25,14 +27,13 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [freePreview, setFreePreview] = useState(false);
-  const [thumbnailPath, setThumbnailPath] = useState<string | undefined>();
+  const [image, setImage] = useState<PendingImage | null>(null);
   const [lessonId, setLessonId] = useState<string | null>(null);
   const [file, setFile] = useState<{ name: string; size: number } | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [thumbBusy, setThumbBusy] = useState(false);
 
   // When the network comes back, carry on with an interrupted upload.
   useEffect(() => {
@@ -101,14 +102,17 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
     setError("");
     setSaving(true);
     try {
-      const result = await saveLesson({
-        id: lessonId,
-        title: title.trim() || "Untitled video",
-        description,
-        status,
-        isFreePreview: freePreview,
-        thumbnail: thumbnailPath ? { path: thumbnailPath, sourcePath: null, crop: null } : undefined,
-      });
+      const id = lessonId;
+      const result = await saveWithImage(image, courseId, (thumbnail) =>
+        saveLesson({
+          id,
+          title: title.trim() || "Untitled video",
+          description,
+          status,
+          isFreePreview: freePreview,
+          thumbnail,
+        }),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -121,7 +125,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
     }
   }
 
-  const canSave = phase === "done" && !saving && !thumbBusy;
+  const canSave = phase === "done" && !saving;
 
   return (
     <form
@@ -198,17 +202,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
         )}
       </Field>
 
-      <FileUploader
-        label="Thumbnail"
-        bucket="thumbnails"
-        folder={courseId}
-        accept="image/jpeg,image/png,image/webp"
-        maxBytes={2 * 1024 * 1024}
-        hint="JPG, PNG or WebP up to 2 MB"
-        onUploaded={(uploaded) => setThumbnailPath(uploaded.path)}
-        onCleared={() => setThumbnailPath(undefined)}
-        onBusyChange={setThumbBusy}
-      />
+      <ImagePicker label="Thumbnail" current={null} pending={image} onChange={setImage} />
 
       <label className="flex items-center justify-between gap-gutter-md rounded-md bg-surface-container-low p-gutter-md">
         <span>

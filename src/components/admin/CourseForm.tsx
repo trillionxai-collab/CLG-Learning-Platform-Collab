@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { saveCourse } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
-import { FileUploader } from "@/components/admin/FileUploader";
+import { ImagePicker } from "@/components/admin/ImagePicker";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
-import type { PickedImage } from "@/lib/image-crop";
+import type { PendingImage, PickedImage } from "@/lib/image-crop";
+import { saveWithImage } from "@/lib/thumbnail-upload";
 
 export type CourseFormValues = {
   id: string;
@@ -24,8 +25,7 @@ function Form({ course, onDone }: { course?: CourseFormValues; onDone: () => voi
   const [description, setDescription] = useState(course?.description ?? "");
   const [topic, setTopic] = useState(course?.topic ?? "");
   const [status, setStatus] = useState<"draft" | "published">(course?.status ?? "draft");
-  const [thumbnailPath, setThumbnailPath] = useState<string | undefined>();
-  const [uploading, setUploading] = useState(false);
+  const [image, setImage] = useState<PendingImage | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -33,14 +33,9 @@ function Form({ course, onDone }: { course?: CourseFormValues; onDone: () => voi
     setError("");
     setSaving(true);
     try {
-      const result = await saveCourse({
-        id: course?.id,
-        title,
-        description,
-        topic,
-        status,
-        thumbnail: thumbnailPath ? { path: thumbnailPath, sourcePath: null, crop: null } : undefined,
-      });
+      const result = await saveWithImage(image, course?.id ?? "standalone", (thumbnail) =>
+        saveCourse({ id: course?.id, title, description, topic, status, thumbnail }),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -95,17 +90,7 @@ function Form({ course, onDone }: { course?: CourseFormValues; onDone: () => voi
           className={fieldClass}
         />
       </Field>
-      <FileUploader
-        label="Thumbnail"
-        bucket="thumbnails"
-        folder={course?.id ?? "standalone"}
-        accept="image/jpeg,image/png,image/webp"
-        maxBytes={2 * 1024 * 1024}
-        hint="JPG, PNG or WebP up to 2 MB"
-        onUploaded={(file) => setThumbnailPath(file.path)}
-        onCleared={() => setThumbnailPath(undefined)}
-        onBusyChange={setUploading}
-      />
+      <ImagePicker label="Thumbnail" current={course?.thumbnail ?? null} pending={image} onChange={setImage} />
       <Field label="Status" htmlFor="course-status">
         <select
           id="course-status"
@@ -126,8 +111,8 @@ function Form({ course, onDone }: { course?: CourseFormValues; onDone: () => voi
         <button type="button" onClick={onDone} className={secondaryButton}>
           Cancel
         </button>
-        <button type="submit" disabled={saving || uploading} className={primaryButton}>
-          Save Course
+        <button type="submit" disabled={saving} className={primaryButton}>
+          {saving ? "Saving…" : "Save Course"}
         </button>
       </div>
     </form>

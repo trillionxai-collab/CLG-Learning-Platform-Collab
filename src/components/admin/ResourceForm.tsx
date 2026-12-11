@@ -6,8 +6,11 @@ import { saveResource } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { FileUploader, type UploadedFile } from "@/components/admin/FileUploader";
 import { DeleteResourceButton } from "@/components/admin/DeleteResourceButton";
+import { ImagePicker } from "@/components/admin/ImagePicker";
 import type { AdminResource, CourseOption } from "@/lib/admin-content";
 import { formatBytes } from "@/lib/format";
+import type { PendingImage } from "@/lib/image-crop";
+import { saveWithImage } from "@/lib/thumbnail-upload";
 
 const MAX_RESOURCE_BYTES = 1024 * 1024 * 1024;
 const TYPES = [
@@ -48,7 +51,7 @@ export function ResourceForm({
   const [lessonId, setLessonId] = useState(resource?.lessonId ?? initialLessonId);
   const [status, setStatus] = useState<"draft" | "published">(resource?.status ?? "draft");
   const [file, setFile] = useState<UploadedFile | null>(current);
-  const [coverPath, setCoverPath] = useState<string | undefined>();
+  const [cover, setCover] = useState<PendingImage | null>(null);
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -62,20 +65,22 @@ export function ResourceForm({
     setError("");
     setSaving(true);
     try {
-      const result = await saveResource({
-        id: resource?.id,
-        title,
-        type,
-        description,
-        courseId,
-        lessonId: lessonId || null,
-        status: newStatus,
-        filePath: file.path,
-        fileName: file.fileName,
-        sizeBytes: file.sizeBytes,
-        cover: coverPath ? { path: coverPath, sourcePath: null, crop: null } : undefined,
-        allowDownload: resource?.allowDownload ?? true,
-      });
+      const result = await saveWithImage(cover, courseId || "standalone", (image) =>
+        saveResource({
+          id: resource?.id,
+          title,
+          type,
+          description,
+          courseId,
+          lessonId: lessonId || null,
+          status: newStatus,
+          filePath: file.path,
+          fileName: file.fileName,
+          sizeBytes: file.sizeBytes,
+          cover: image,
+          allowDownload: resource?.allowDownload ?? true,
+        }),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -182,17 +187,7 @@ export function ResourceForm({
         </Field>
       )}
 
-      <FileUploader
-        label={resource ? "Replace Cover Preview (optional)" : "Cover Preview"}
-        bucket="thumbnails"
-        folder={courseId || "standalone"}
-        accept="image/jpeg,image/png,image/webp"
-        maxBytes={2 * 1024 * 1024}
-        hint="JPG, PNG or WebP up to 2 MB"
-        onUploaded={(uploaded) => setCoverPath(uploaded.path)}
-        onCleared={() => setCoverPath(undefined)}
-        onBusyChange={trackBusy}
-      />
+      <ImagePicker label="Cover Preview" optional current={resource?.cover ?? null} pending={cover} onChange={setCover} />
 
       {resource && (
         <p className="font-body text-body-md text-on-surface-variant">

@@ -6,6 +6,7 @@ import { Icon } from "@/components/ui/Icon";
 /**
  * Dialog on the native `<dialog>` (focus trap, Escape, backdrop). The
  * children mount only while open, so a form inside starts fresh each time.
+ * A Modal may open another Modal (the crop window inside a form).
  */
 export function Modal({
   open,
@@ -32,7 +33,10 @@ export function Modal({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      onClose={onClose}
+      // React passes a nested dialog's close event up the tree: only react to our own.
+      onClose={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

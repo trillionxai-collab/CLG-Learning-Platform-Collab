@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
@@ -26,6 +27,8 @@ let learnerUser: { id: string; email: string };
 let courseId = "";
 let courseSlug = "";
 const uploadedPaths: string[] = [];
+const thumbnailPaths: string[] = [];
+const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -156,6 +159,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   await cleanCourses();
   if (uploadedPaths.length) await db().storage.from("resources").remove(uploadedPaths);
+  if (thumbnailPaths.length) await db().storage.from("thumbnails").remove(thumbnailPaths);
   await learnerContext?.close();
   if (learnerUser) {
     await revokeAccess(learnerUser.id);
@@ -214,6 +218,30 @@ test("a second course with the same title gets a unique slug", async ({ page }) 
   const { data } = await db().from("courses").select("slug").eq("title", COURSE).order("created_at");
   expect(data?.map((c) => c.slug)).toEqual(["test-course", "test-course-2"]);
   await db().from("courses").delete().eq("slug", "test-course-2");
+});
+
+test("the course thumbnail is cropped to 16:9 and shown on Discover", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto(`/admin/content/courses/${courseId}`);
+  await page.getByRole("button", { name: "Edit Course" }).click();
+  const form = page.getByRole("dialog", { name: "Edit Course" });
+  await form.getByLabel("Thumbnail").setInputFiles(fixture("wide.png"));
+  const crop = page.getByRole("dialog", { name: "Crop image" });
+  await crop.getByRole("button", { name: "Use this image" }).click();
+  await expect(crop).toBeHidden();
+  await expect(form.getByRole("img", { name: "Thumbnail" })).toBeVisible();
+  await form.getByRole("button", { name: "Save Course" }).click();
+  await expect(form).toBeHidden();
+
+  const { data } = await db()
+    .from("courses")
+    .select("thumbnail_path, thumbnail_source_path")
+    .eq("id", courseId)
+    .single();
+  thumbnailPaths.push(data!.thumbnail_path!, data!.thumbnail_source_path!);
+  expect(data?.thumbnail_source_path).toBeTruthy();
+  await learnerPage.goto("/");
+  await expect(learnerPage.locator(`img[src*="${data!.thumbnail_path!.split("/")[1]}"]`).first()).toBeVisible();
 });
 
 test("publishing waits for Bunny to finish encoding, then shows the duration", async ({ page }) => {
