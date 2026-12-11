@@ -40,8 +40,9 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 ## Bunny Stream library
 
-- [ ] Token authentication on
-- [ ] MediaCage Basic on
+- [ ] Embed view token authentication on
+- [ ] MediaCage Basic on (CDN token authentication stays off: Bunny doesn't allow it together with DRM)
+- [ ] Direct play off; MP4 fallback and "Serve original files" off; resolutions 240p to 720p
 - [ ] Allowed referrer `learn.cannalogic.in`
 - [ ] "Keep original files" on
 - [ ] India coverage in the Standard network
