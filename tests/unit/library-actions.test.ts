@@ -46,7 +46,14 @@ const admin = {
   storage: { from: () => ({ exists: storageExists, remove: storageRemove }) },
 };
 
+const phoneCodes = {
+  sendPhoneCode: vi.fn(),
+  checkPhoneCode: vi.fn(),
+  clearPhoneCode: vi.fn(),
+};
+
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/phone-codes", () => phoneCodes);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => server }));
@@ -65,6 +72,9 @@ beforeEach(() => {
   auth.verifyOtp.mockReset();
   storageExists.mockReset().mockResolvedValue({ data: true, error: null });
   storageRemove.mockReset().mockResolvedValue({ data: [], error: null });
+  phoneCodes.sendPhoneCode.mockReset().mockResolvedValue("sent");
+  phoneCodes.checkPhoneCode.mockReset().mockResolvedValue("ok");
+  phoneCodes.clearPhoneCode.mockReset().mockResolvedValue(undefined);
 });
 
 const updates = () => calls.filter((c) => c.op === "update");
@@ -274,5 +284,80 @@ describe("setLessonReminders", () => {
     const { setLessonReminders } = await import("@/app/(learner)/actions");
     expect((await setLessonReminders("yes" as unknown as boolean)).ok).toBe(false);
     expect(updates()).toHaveLength(0);
+  });
+});
+
+describe("startPhoneChange", () => {
+  it("sends a WhatsApp code to the normalised new number", async () => {
+    const { startPhoneChange } = await import("@/app/(learner)/actions");
+    expect(await startPhoneChange({ phone: "098765 43210" })).toEqual({ ok: true });
+    expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith("+919876543210");
+  });
+
+  it("rejects an invalid number, the learner's own and one registered to someone else", async () => {
+    const { startPhoneChange } = await import("@/app/(learner)/actions");
+    expect(await startPhoneChange({ phone: "12345" })).toEqual({
+      ok: false,
+      error: "Enter a valid 10-digit Indian mobile number.",
+    });
+    results["profiles.maybeSingle"] = { data: { id: USER } };
+    expect(await startPhoneChange({ phone: "9876543210" })).toEqual({
+      ok: false,
+      error: "That is already your mobile number.",
+    });
+    results["profiles.maybeSingle"] = { data: { id: "someone" } };
+    expect(await startPhoneChange({ phone: "9876543210" })).toEqual({
+      ok: false,
+      error: "This mobile number is already registered.",
+    });
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the duplicate lookup errors", async () => {
+    results["profiles.maybeSingle"] = { error: { message: "db down" } };
+    const { startPhoneChange } = await import("@/app/(learner)/actions");
+    expect((await startPhoneChange({ phone: "9876543210" })).ok).toBe(false);
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["cooldown", "A code was sent less than a minute ago. Please wait and try again."],
+    ["limit", "Too many codes for this number today. Please try again tomorrow."],
+    ["failed", "We couldn't send the WhatsApp code. Please try again in a minute."],
+  ])("explains a %s send", async (result, error) => {
+    phoneCodes.sendPhoneCode.mockResolvedValue(result);
+    const { startPhoneChange } = await import("@/app/(learner)/actions");
+    expect(await startPhoneChange({ phone: "9876543210" })).toEqual({ ok: false, error });
+  });
+});
+
+describe("verifyPhoneChange", () => {
+  it("saves the number for the session's user once the code is right", async () => {
+    const { verifyPhoneChange } = await import("@/app/(learner)/actions");
+    expect(await verifyPhoneChange({ phone: "98765 43210", code: " 1234 " })).toEqual({ ok: true });
+    expect(phoneCodes.checkPhoneCode).toHaveBeenCalledWith("+919876543210", "1234");
+    expect(updates()).toEqual([{ table: "profiles", op: "update", args: [{ phone: "+919876543210" }] }]);
+    expect(calls).toContainEqual({ table: "profiles", op: "eq", args: ["id", USER] });
+    expect(phoneCodes.clearPhoneCode).toHaveBeenCalledWith("+919876543210");
+  });
+
+  it.each([
+    ["wrong", "That code is wrong or has expired."],
+    ["expired", "That code is wrong or has expired."],
+    ["locked", "Too many wrong codes. Please try again tomorrow."],
+  ])("does not save on a %s code", async (result, error) => {
+    phoneCodes.checkPhoneCode.mockResolvedValue(result);
+    const { verifyPhoneChange } = await import("@/app/(learner)/actions");
+    expect(await verifyPhoneChange({ phone: "9876543210", code: "1234" })).toEqual({ ok: false, error });
+    expect(updates()).toEqual([]);
+  });
+
+  it("reports a number taken in the meantime", async () => {
+    results["profiles.update"] = { error: { code: "23505", message: "duplicate key" } };
+    const { verifyPhoneChange } = await import("@/app/(learner)/actions");
+    expect(await verifyPhoneChange({ phone: "9876543210", code: "1234" })).toEqual({
+      ok: false,
+      error: "This mobile number is already registered.",
+    });
   });
 });

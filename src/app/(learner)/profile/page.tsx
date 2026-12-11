@@ -7,6 +7,7 @@ import { RemindersToggle } from "@/components/profile/RemindersToggle";
 import { Icon } from "@/components/ui/Icon";
 import { getViewer } from "@/lib/access";
 import { formatLearned, formatMonthYear } from "@/lib/format";
+import { formatIndianMobile } from "@/lib/phone";
 import { getMyCourses, getProfileData } from "@/lib/library";
 
 export default async function ProfilePage() {
@@ -35,9 +36,27 @@ export default async function ProfilePage() {
             <h1 className="truncate font-headline text-headline-md text-on-surface">
               {viewer.fullName || "Your profile"}
             </h1>
-            <p className="truncate font-body text-body-sm text-on-surface-variant">{viewer.email}</p>
           </div>
         </div>
+
+        <dl className="flex flex-col divide-y divide-outline-variant rounded-md border border-outline-variant">
+          <div className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm">
+            <Icon name="mail" className="text-title-md text-on-surface-variant" />
+            <div className="min-w-0 flex-1">
+              <dt className="font-body text-body-sm text-on-surface-variant">Email</dt>
+              <dd className="truncate font-body text-body-md text-on-surface">{viewer.email}</dd>
+            </div>
+          </div>
+          <div className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm">
+            <Icon name="smartphone" className="text-title-md text-on-surface-variant" />
+            <div className="min-w-0 flex-1">
+              <dt className="font-body text-body-sm text-on-surface-variant">Mobile</dt>
+              <dd className="truncate font-body text-body-md text-on-surface">
+                {viewer.phone ? formatIndianMobile(viewer.phone) : "Not added"}
+              </dd>
+            </div>
+          </div>
+        </dl>
 
         <dl className="grid grid-cols-3 gap-gutter-sm">
           {stats.map((stat) => (
@@ -53,6 +72,7 @@ export default async function ProfilePage() {
             userId={viewer.userId}
             fullName={viewer.fullName}
             email={viewer.email}
+            phone={viewer.phone}
             avatarUrl={viewer.avatarUrl}
           />
           <form action={signOut}>

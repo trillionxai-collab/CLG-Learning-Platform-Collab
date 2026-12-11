@@ -8,6 +8,8 @@ export type Viewer = {
   userId: string;
   fullName: string;
   email: string;
+  /** E.164 (`+91XXXXXXXXXX`), or null when the learner has none (admins, or cleared by an admin). */
+  phone: string | null;
   role: "learner" | "admin";
   hasAccess: boolean;
   /** 1-hour signed URL, or null when there is no (valid) avatar. */
@@ -39,7 +41,7 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   const [profile, access] = await Promise.all([
     supabase
       .from("profiles")
-      .select("full_name, email, role, avatar_path")
+      .select("full_name, email, phone, role, avatar_path")
       .eq("id", userId)
       .maybeSingle(),
     supabase.rpc("has_platform_access"),
@@ -48,11 +50,12 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   if (access.error) throw new Error(`Could not check access: ${access.error.message}`);
   if (!profile.data) redirect("/auth/signout");
 
-  const { full_name, email, role, avatar_path } = profile.data;
+  const { full_name, email, phone, role, avatar_path } = profile.data;
   return {
     userId,
     fullName: full_name ?? "",
     email,
+    phone,
     role: role === "admin" ? "admin" : "learner",
     hasAccess: access.data === true,
     avatarUrl: await signAvatar(userId, avatar_path),

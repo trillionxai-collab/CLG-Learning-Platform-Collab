@@ -2,8 +2,16 @@
 
 import Image from "next/image";
 import { useState, type FormEvent } from "react";
-import { setAvatar, startEmailChange, updateProfile, verifyEmailChange } from "@/app/(learner)/actions";
+import {
+  setAvatar,
+  startEmailChange,
+  startPhoneChange,
+  updateProfile,
+  verifyEmailChange,
+  verifyPhoneChange,
+} from "@/app/(learner)/actions";
 import { Modal } from "@/components/ui/Modal";
+import { formatIndianMobile, normalizeIndianMobile } from "@/lib/phone";
 import { uploadFile } from "@/lib/storage";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -26,28 +34,40 @@ function newAvatarName(extension: string): string {
   return `${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}.${extension}`;
 }
 
-type Step = "edit" | "verify";
+type Step = "edit" | "phone" | "verify";
+
+const INVALID_PHONE = "Enter a valid 10-digit Indian mobile number.";
+
+/** `+919876543210` as typed in the field: `98765 43210`. */
+const typedMobile = (e164: string | null) => (e164 ? formatIndianMobile(e164).replace(/^\+91 /, "") : "");
 
 /**
- * "Edit Profile" button and dialog (Stitch 6): photo, name and email. Name and
- * photo save at once. A new email then moves on to a second step that asks
- * for the code sent to each address.
+ * "Edit Profile" button and dialog (Stitch 6): photo, name, mobile and email.
+ * Name and photo save at once. A new mobile moves on to a step that asks for
+ * the code sent to it on WhatsApp; a new email then to a step that asks for
+ * the code sent to each address.
  */
 export function EditProfile({
   userId,
   fullName,
   email,
+  phone,
   avatarUrl,
 }: {
   userId: string;
   fullName: string;
   email: string;
+  /** E.164, or null when there is none. */
+  phone: string | null;
   avatarUrl: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("edit");
   const [name, setName] = useState(fullName);
   const [newEmail, setNewEmail] = useState(email);
+  const [mobile, setMobile] = useState(typedMobile(phone));
+  const [phoneCode, setPhoneCode] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +78,9 @@ export function EditProfile({
   function openDialog() {
     setName(fullName);
     setNewEmail(email);
+    setMobile(typedMobile(phone));
+    setPhoneCode("");
+    setNotice(null);
     setPhoto(null);
     setPhotoError(null);
     setError(null);
@@ -75,10 +98,23 @@ export function EditProfile({
     setPhoto({ file, preview: URL.createObjectURL(file) });
   }
 
+  const emailChanged = () => newEmail.trim().toLowerCase() !== email.toLowerCase();
+  const newPhone = () => normalizeIndianMobile(mobile);
+
+  /** Sends the email codes and moves to that step. */
+  async function beginEmailChange() {
+    const started = await startEmailChange({ newEmail });
+    if (!started.ok) return setError(started.error);
+    setStep("verify");
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || photoError) return;
     setError(null);
+    // A mobile can be changed but not removed.
+    const target = newPhone();
+    if (!target && (mobile.trim() || phone)) return setError(INVALID_PHONE);
     setBusy(true);
     try {
       if (photo) {
@@ -91,12 +127,47 @@ export function EditProfile({
         const saved = await updateProfile({ fullName: name });
         if (!saved.ok) return setError(saved.error);
       }
-      if (newEmail.trim().toLowerCase() !== email.toLowerCase()) {
-        const started = await startEmailChange({ newEmail });
+      if (target && target !== phone) {
+        const started = await startPhoneChange({ phone: target });
         if (!started.ok) return setError(started.error);
-        setStep("verify");
+        setStep("phone");
         return;
       }
+      if (emailChanged()) return await beginEmailChange();
+      setOpen(false);
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendPhoneCode() {
+    if (busy) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const result = await startPhoneChange({ phone: newPhone() ?? "" });
+      if (!result.ok) return setError(result.error);
+      setNotice("A new code is on its way.");
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmPhone(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const result = await verifyPhoneChange({ phone: newPhone() ?? "", code: phoneCode });
+      if (!result.ok) return setError(result.error);
+      if (emailChanged()) return await beginEmailChange();
       setOpen(false);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -190,6 +261,21 @@ export function EditProfile({
               />
             </label>
             <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-on-surface">Mobile Number</span>
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel-national"
+                placeholder="98765 43210"
+                value={mobile}
+                onChange={(event) => setMobile(event.target.value)}
+                className={inputClass}
+              />
+              <span className="font-body text-body-sm text-on-surface-variant">
+                Changing your mobile sends a code to the new number on WhatsApp.
+              </span>
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md text-on-surface">Email</span>
               <input
                 type="email"
@@ -215,6 +301,54 @@ export function EditProfile({
               <button type="submit" disabled={busy || photoError !== null} className={primaryButton}>
                 {busy ? "Saving…" : "Save Changes"}
               </button>
+            </div>
+          </form>
+        ) : step === "phone" ? (
+          <form onSubmit={confirmPhone} className="flex flex-col gap-gutter-md">
+            <h3 className="font-title text-title-md text-on-surface">Confirm your new mobile</h3>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-on-surface">
+                Code sent on WhatsApp to {formatIndianMobile(newPhone() ?? "")}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{4}"
+                maxLength={4}
+                required
+                value={phoneCode}
+                onChange={(event) => setPhoneCode(event.target.value.replace(/\D/g, ""))}
+                className={`${inputClass} font-mono tracking-widest`}
+              />
+            </label>
+            {error && (
+              <p role="alert" className="font-body text-body-sm text-error">
+                {error}
+              </p>
+            )}
+            {notice && (
+              <p role="status" className="font-body text-body-sm text-on-surface-variant">
+                {notice}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs">
+              <button
+                type="button"
+                onClick={resendPhoneCode}
+                disabled={busy}
+                className="font-label text-label-md text-primary hover:underline disabled:opacity-60"
+              >
+                Resend code
+              </button>
+              <div className="flex items-center gap-gutter-sm">
+                <button type="button" onClick={() => setOpen(false)} className={secondaryButton}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy} className={primaryButton}>
+                  {busy ? "Checking…" : "Confirm Mobile"}
+                </button>
+              </div>
             </div>
           </form>
         ) : (

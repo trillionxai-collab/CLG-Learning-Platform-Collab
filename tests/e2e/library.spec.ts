@@ -2,8 +2,17 @@ import { randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
-import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess, uniqueEmail } from "../helpers/db";
+import {
+  adminClient,
+  createTestUser,
+  deleteUsersByEmail,
+  grantAccess,
+  revokeAccess,
+  uniqueEmail,
+  uniquePhone,
+} from "../helpers/db";
 import { clearMail, waitForCode } from "../helpers/mail";
+import { countWhatsApp, waitForWhatsAppCode } from "../helpers/whatsapp";
 
 /**
  * My Courses, Saved, Profile and Certificate. Seed data: "Vijaya Basics"
@@ -258,6 +267,44 @@ test.describe("profile", () => {
     await dialog.getByLabel(`Code sent to ${newEmail}`).fill("000000");
     await dialog.getByRole("button", { name: "Confirm Email" }).click();
     await expect(dialog.getByText("That code is wrong or has expired.")).toBeVisible();
+  });
+
+  test("shows the email and mobile, and Edit Profile changes the mobile with a WhatsApp code", async ({ page }) => {
+    const user = await learner(page);
+    const shown = (e164: string) => `+91 ${e164.slice(3, 8)} ${e164.slice(8)}`;
+    await page.goto("/profile");
+    await expect(page.getByText(user.email, { exact: true })).toBeVisible();
+    await expect(page.getByText(shown(user.phone), { exact: true })).toBeVisible();
+
+    const next = uniquePhone();
+    const before = await countWhatsApp(next.e164);
+    await page.getByRole("button", { name: "Edit Profile" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
+    const mobile = dialog.getByLabel("Mobile Number");
+    await expect(mobile).toHaveValue(`${user.phone.slice(3, 8)} ${user.phone.slice(8)}`);
+
+    await mobile.fill("");
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog.getByText("Enter a valid 10-digit Indian mobile number.")).toBeVisible();
+
+    await mobile.fill(next.typed);
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    const code = await waitForWhatsAppCode(next.e164, before);
+    const codeField = dialog.getByLabel(`Code sent on WhatsApp to ${shown(next.e164)}`);
+    await codeField.fill(code === "0000" ? "1111" : "0000");
+    await dialog.getByRole("button", { name: "Confirm Mobile" }).click();
+    await expect(dialog.getByText("That code is wrong or has expired.")).toBeVisible();
+
+    await codeField.fill(code);
+    await dialog.getByRole("button", { name: "Confirm Mobile" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(shown(next.e164), { exact: true })).toBeVisible();
+    const { data } = await db().from("profiles").select("phone").eq("id", user.id).single();
+    expect(data?.phone).toBe(next.e164);
+
+    await page.context().clearCookies();
+    await signIn(page, next.typed, user.password);
+    await expect(page).not.toHaveURL(/\/auth/);
   });
 
   test("the reminder toggle persists after reload", async ({ page }) => {

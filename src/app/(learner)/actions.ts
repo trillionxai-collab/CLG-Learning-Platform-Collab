@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/app/(auth)/actions";
 import { getUserAccess, isOwnAvatarPath } from "@/lib/access";
+import { normalizeIndianMobile } from "@/lib/phone";
+import { checkPhoneCode, clearPhoneCode, sendPhoneCode } from "@/lib/phone-codes";
 import { createOrder, markPurchasePaid, verifyCheckoutSignature } from "@/lib/razorpay";
 import { recordProgressFor, type RecordProgressResult } from "@/lib/progress-store";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -109,6 +111,13 @@ const MSG = {
   badCode: "That code is wrong or has expired.",
   rateLimited: "Too many attempts. Please wait a minute and try again.",
   invalidAvatar: "That photo could not be used. Please try another.",
+  invalidPhone: "Enter a valid 10-digit Indian mobile number.",
+  samePhone: "That is already your mobile number.",
+  phoneTaken: "This mobile number is already registered.",
+  phoneLocked: "Too many wrong codes. Please try again tomorrow.",
+  phoneCooldown: "A code was sent less than a minute ago. Please wait and try again.",
+  phoneLimit: "Too many codes for this number today. Please try again tomorrow.",
+  phoneSendFailed: "We couldn't send the WhatsApp code. Please try again in a minute.",
   generic: "Something went wrong. Please try again.",
 } as const;
 
@@ -291,4 +300,63 @@ export async function verifyEmailChange(input: {
   const complete = !data.user.new_email;
   if (complete) refreshProfile();
   return { ok: true, complete };
+}
+
+// ---------------------------------------------------------------------------
+// Mobile change
+// ---------------------------------------------------------------------------
+
+/**
+ * Sends a WhatsApp code to a new mobile number. Refuses the learner's own
+ * number and one registered to someone else before anything is sent. Also
+ * the "Resend code" action: the SQL limits (60 s between codes, 10 a day per
+ * number) apply.
+ */
+export async function startPhoneChange(input: { phone: string }): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const phone = normalizeIndianMobile(typeof input.phone === "string" ? input.phone : "");
+  if (!phone) return fail(MSG.invalidPhone);
+
+  // Fail closed: a failed lookup must not look like "number is free".
+  const owner = await createAdminClient().from("profiles").select("id").eq("phone", phone).maybeSingle();
+  if (owner.error) return fail(MSG.generic);
+  if (owner.data) return fail(owner.data.id === userId ? MSG.samePhone : MSG.phoneTaken);
+
+  try {
+    const result = await sendPhoneCode(phone);
+    if (result === "sent") return { ok: true };
+    if (result === "cooldown") return fail(MSG.phoneCooldown);
+    if (result === "limit") return fail(MSG.phoneLimit);
+    return fail(MSG.phoneSendFailed);
+  } catch (e) {
+    console.error(e);
+    return fail(MSG.generic);
+  }
+}
+
+/**
+ * Checks the WhatsApp code for the new number and, if right, saves it as the
+ * learner's mobile (service role: learners cannot write `profiles.phone`).
+ */
+export async function verifyPhoneChange(input: { phone: string; code: string }): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const phone = normalizeIndianMobile(typeof input.phone === "string" ? input.phone : "");
+  if (!phone) return fail(MSG.invalidPhone);
+  const code = typeof input.code === "string" ? input.code.trim() : "";
+
+  try {
+    const checked = await checkPhoneCode(phone, code);
+    if (checked !== "ok") return fail(checked === "locked" ? MSG.phoneLocked : MSG.badCode);
+  } catch (e) {
+    console.error(e);
+    return fail(MSG.generic);
+  }
+
+  const { error } = await createAdminClient().from("profiles").update({ phone }).eq("id", userId);
+  // 23505: someone else saved this number after the code was sent.
+  if (error) return fail(error.code === "23505" ? MSG.phoneTaken : MSG.generic);
+
+  await clearPhoneCode(phone).catch((e) => console.error(e));
+  refreshProfile();
+  return { ok: true };
 }
