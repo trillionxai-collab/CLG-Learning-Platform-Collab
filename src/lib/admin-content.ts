@@ -188,6 +188,20 @@ export async function getAdminResource(id: string): Promise<AdminResource | null
   };
 }
 
+export type LessonResource = { id: string; title: string; type: string };
+
+/** The resources attached to one video, by title (AD2b "Lesson Resources"). */
+export async function listLessonResources(lessonId: string): Promise<LessonResource[]> {
+  await requireAdmin();
+  const { data, error } = await createAdminClient()
+    .from("resources")
+    .select("id, title, type")
+    .eq("lesson_id", lessonId)
+    .order("title");
+  if (error) throw new Error(`Could not load lesson resources: ${error.message}`);
+  return data;
+}
+
 export type AdminLesson = {
   id: string;
   position: number;

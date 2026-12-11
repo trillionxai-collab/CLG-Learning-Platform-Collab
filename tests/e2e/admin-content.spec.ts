@@ -244,6 +244,32 @@ test("the course thumbnail is cropped to 16:9 and shown on Discover", async ({ p
   await expect(learnerPage.locator(`img[src*="${data!.thumbnail_path!.split("/")[1]}"]`).first()).toBeVisible();
 });
 
+test("upload video page matches AD2b", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await fakeBunnyTus(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/admin/content/courses/${courseId}/lessons/new`);
+  await expect(page.getByRole("heading", { name: "Upload Video & Resource" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save as Unpublished" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Publish Video" })).toBeInViewport();
+  await expect(page.getByLabel("Topic / Course")).toHaveValue(COURSE);
+  await expect(page.getByLabel("Topic / Course")).toHaveAttribute("readonly", "");
+  await expect(page.getByText("Drop a video or click to browse")).toBeVisible();
+  const resources = page.getByRole("region", { name: "Lesson Resources (PDFs & Guides)" });
+  await expect(resources).toContainText("Upload the video first to attach resources.");
+  await expect(resources.getByRole("link")).toHaveCount(0);
+
+  await uploadVideo(page, "AD2b Check");
+  const card = page.getByRole("group", { name: "Selected file" });
+  await expect(card).toContainText("level.mp4");
+  await expect(card).toContainText("Upload complete (100%)");
+  const lesson = await lessonByTitle("AD2b Check");
+  const attach = resources.getByRole("link", { name: "Attach Resource" });
+  await expect(attach).toHaveAttribute("href", `/admin/content/resources/new?courseId=${courseId}&lessonId=${lesson.id}`);
+  await expect(attach).toHaveAttribute("target", "_blank");
+  await db().from("lessons").delete().eq("id", lesson.id);
+});
+
 test("publishing waits for Bunny to finish encoding, then shows the duration", async ({ page }) => {
   await signIn(page, ADMIN);
   const tus = await fakeBunnyTus(page);
@@ -354,13 +380,13 @@ test("a 1 MB PDF resource assigned to the course shows in the learner's Resource
   await expect(page.getByText("up to 1 GB")).toBeVisible();
   await expect(page.getByText("50 MB")).toHaveCount(0);
 
-  // Every resource belongs to a course, and there is no download switch yet.
+  // Every resource belongs to a course, and offline download is on by default.
   await expect(page.getByRole("option", { name: /Standalone/ })).toHaveCount(0);
-  await expect(page.getByText("Allow Offline Download")).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Allow Offline Download" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Publish Resource" })).toBeDisabled();
 
   await page.getByLabel("Resource Title").fill("Small Worksheet");
-  await page.getByLabel("Resource Type").selectOption("worksheet");
+  await page.getByRole("radiogroup", { name: "Resource Type" }).getByRole("radio", { name: "Worksheet" }).click();
   await page.getByLabel("Assign to Topic / Course").selectOption({ label: COURSE });
   await page.getByLabel("Resource file").setInputFiles({
     name: "small.pdf",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
 
@@ -17,6 +18,7 @@ const RUN = randomUUID().slice(0, 8);
 const COURSE = `Resource Edit ${RUN}`;
 const TITLE = `Safety Sheet ${RUN}`;
 const NEW_TITLE = `Safety Sheet v2 ${RUN}`;
+const POSTER = `Poster ${RUN}`;
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
@@ -56,6 +58,24 @@ function trackUploads(target: Page): string[] {
   });
   return paths;
 }
+
+/** Drops a file on `zone` the way a browser does: dragenter, dragover, drop. */
+async function dropFile(target: Page, zone: Locator, file: { name: string; mimeType: string; buffer: Buffer }) {
+  const dataTransfer = await target.evaluateHandle(
+    ({ name, mimeType, base64 }) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], name, { type: mimeType }));
+      return transfer;
+    },
+    { name: file.name, mimeType: file.mimeType, base64: file.buffer.toString("base64") },
+  );
+  for (const type of ["dragenter", "dragover", "drop"]) await zone.dispatchEvent(type, { dataTransfer });
+}
+
+const fileZone = (target: Page) => target.getByText("Drop a new file or click to browse");
+const imageZone = (target: Page) => target.getByText("Drop an image or click to browse");
+const fileCard = (target: Page) => target.getByRole("group", { name: "Selected file" });
 
 async function resourceRow() {
   const { data, error } = await db().from("resources").select("*").eq("id", resourceId).single();
@@ -151,7 +171,8 @@ test("the Resources tab links each row to its edit page", async () => {
   await expect(page.getByLabel("Description")).toHaveValue("First version");
   await expect(page.getByLabel("Assign to Topic / Course")).toHaveValue(courseId);
   await expect(page.getByLabel("Status")).toHaveValue("published");
-  await expect(page.getByText("Current file: original.pdf")).toBeVisible();
+  await expect(fileCard(page)).toContainText("original.pdf");
+  await expect(fileCard(page)).toContainText("PDF • 17 B");
 });
 
 test("an unknown or malformed id is a 404 and a learner is sent away", async () => {
@@ -161,6 +182,80 @@ test("an unknown or malformed id is a 404 and a learner is sent away", async () 
   await learnerPage.goto(`/admin/content/resources/${resourceId}`);
   await expect(learnerPage).not.toHaveURL(/\/admin/);
   await expect(learnerPage.getByRole("heading", { name: "Edit Resource" })).toHaveCount(0);
+});
+
+test("a new resource from dropped files", async () => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  await expect(page.getByRole("heading", { name: "Upload Resource" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish Resource" })).toBeInViewport();
+
+  await page.getByLabel("Resource Title").fill(POSTER);
+  const types = page.getByRole("radiogroup", { name: "Resource Type" });
+  await types.getByRole("radio", { name: "Awareness Poster" }).click();
+  await expect(types.getByRole("radio", { name: "Awareness Poster" })).toHaveAttribute("aria-checked", "true");
+  await expect(types.getByRole("radio", { name: "PDF Guide" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("switch", { name: "Allow Offline Download" })).toBeChecked();
+
+  await dropFile(page, fileZone(page), { name: "guide.pdf", mimeType: "application/pdf", buffer: pdf("guide") });
+  await expect(fileCard(page)).toContainText("guide.pdf");
+  await expect(fileCard(page)).toContainText("Upload complete (100%)");
+
+  await dropFile(page, imageZone(page), { name: "wide.png", mimeType: "image/png", buffer: readFileSync(fixture("wide.png")) });
+  const crop = page.getByRole("dialog", { name: "Crop image" });
+  await crop.getByRole("button", { name: "Use this image" }).click();
+  await expect(crop).toBeHidden();
+  await expect(page.getByRole("img", { name: "Cover Preview" }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Publish Resource" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  const { data: row, error } = await db().from("resources").select("*").eq("title", POSTER).single();
+  if (error) throw error;
+  created.resources.push(row.file_path);
+  created.thumbnails.push(row.cover_path!, row.cover_source_path!);
+  expect(row).toMatchObject({ course_id: courseId, type: "poster", allow_download: true, status: "published", file_name: "guide.pdf" });
+  expect(row.cover_path).toBeTruthy();
+  // Leave the course with its one resource for the tests below.
+  await db().from("resources").delete().eq("id", row.id);
+});
+
+test("a dropped file of the wrong type is refused", async () => {
+  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  const storage: string[] = [];
+  const record = (r: import("@playwright/test").Request) => {
+    if (r.url().includes("/storage/v1/")) storage.push(r.url());
+  };
+  page.on("request", record);
+  const url = page.url();
+
+  await dropFile(page, fileZone(page), { name: "x.exe", mimeType: "application/x-msdownload", buffer: Buffer.from("MZ") });
+  await expect(page.getByText("This file type isn't supported")).toHaveCount(1);
+  await dropFile(page, imageZone(page), { name: "guide.pdf", mimeType: "application/pdf", buffer: pdf("x") });
+  await expect(page.getByText("This file type isn't supported")).toHaveCount(2);
+
+  await expect(page.getByRole("dialog", { name: "Crop image" })).toHaveCount(0);
+  await expect(fileCard(page)).toHaveCount(0);
+  expect(storage).toEqual([]);
+  expect(page.url()).toBe(url);
+  page.off("request", record);
+});
+
+test("mobile shows the file card first", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    await page.goto(`/admin/content/resources/${resourceId}`);
+    await expect(fileCard(page)).toBeVisible();
+    const card = (await fileCard(page).boundingBox())!;
+    const title = (await page.getByLabel("Resource Title").boundingBox())!;
+    expect(card.y + card.height).toBeLessThanOrEqual(title.y);
+
+    await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+    await expect(page.getByRole("button", { name: "Publish Now" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save Unpublished" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish Resource" })).toBeHidden();
+  } finally {
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
 });
 
 test("editing the title shows it to learners and keeps the file and cover", async () => {
@@ -180,9 +275,27 @@ test("editing the title shows it to learners and keeps the file and cover", asyn
   await expect(list).not.toContainText(TITLE);
 });
 
+test("turning off offline download shows Open to learners", async () => {
+  let item = (await openLearnerResources()).getByRole("listitem").filter({ hasText: NEW_TITLE });
+  await expect(item.getByRole("button", { name: "Download" })).toBeVisible();
+
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  const toggle = page.getByRole("switch", { name: "Allow Offline Download" });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  expect((await resourceRow()).allow_download).toBe(false);
+
+  item = (await openLearnerResources()).getByRole("listitem").filter({ hasText: NEW_TITLE });
+  await expect(item.getByRole("button", { name: "Open" })).toBeVisible();
+  await expect(item.getByRole("button", { name: "Download" })).toHaveCount(0);
+});
+
 test("replacing the file deletes the old object", async () => {
   await page.goto(`/admin/content/resources/${resourceId}`);
-  await page.getByLabel("Replace file").setInputFiles({ name: "replacement.pdf", mimeType: "application/pdf", buffer: pdf("replacement!") });
+  await page.getByLabel("Resource file").setInputFiles({ name: "replacement.pdf", mimeType: "application/pdf", buffer: pdf("replacement!") });
   await expect(page.getByText("Upload complete (100%)")).toBeVisible();
   await page.getByRole("button", { name: "Save Changes" }).click();
   await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();

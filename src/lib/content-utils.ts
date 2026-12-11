@@ -41,6 +41,24 @@ export function objectPath(folder: string, fileName: string, uuid: string): stri
 export const isResourcePath = (path: string): boolean => OBJECT_PATH.test(path);
 export const isThumbnailPath = isResourcePath;
 
+/**
+ * True when `file` matches a file input's `accept` list: an exact MIME type,
+ * a wildcard like `video/*`, or an extension like `.pdf` (case ignored).
+ * Dropped files skip the browser's own `accept` filter, so the drop zone asks.
+ */
+export function acceptsFile(accept: string, file: { name: string; type: string }): boolean {
+  const tokens = accept
+    .split(",")
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return tokens.some((t) =>
+    t.startsWith(".") ? name.endsWith(t) : t.endsWith("/*") ? type.startsWith(t.slice(0, -1)) : type === t,
+  );
+}
+
 const ATTACHMENT_LABELS: Record<string, string> = {
   pdf: "PDF guide",
   poster: "PDF poster",

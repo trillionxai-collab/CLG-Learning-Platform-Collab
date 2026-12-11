@@ -73,6 +73,7 @@ describe("admin actions when the caller is not an admin", () => {
     ],
     ["deleteResource", async () => (await import("@/app/admin/actions")).deleteResource(ID)],
     ["setPublished", async () => (await import("@/app/admin/actions")).setPublished({ kind: "course", id: ID, status: "published" })],
+    ["lessonResources", async () => (await import("@/app/admin/actions")).lessonResources(ID)],
   ];
 
   it.each(calls)("%s rejects before any query", async (_name, call) => {
@@ -415,5 +416,26 @@ describe("image fields", () => {
     });
     expect(result).toEqual({ ok: true, id: ID });
     expect(inserted[0]).toMatchObject({ allow_download: false });
+  });
+});
+
+describe("lessonResources", () => {
+  it("answers an id that is not a uuid with nothing, without a query", async () => {
+    requireAdmin.mockResolvedValue();
+    const { lessonResources } = await import("@/app/admin/actions");
+    expect(await lessonResources("not-a-uuid")).toEqual([]);
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("lists the lesson's resources by title", async () => {
+    requireAdmin.mockResolvedValue();
+    const order = vi.fn().mockResolvedValue({ data: [{ id: ID, title: "Guide", type: "pdf" }], error: null });
+    const eq = vi.fn(() => ({ order }));
+    const select = vi.fn(() => ({ eq }));
+    createAdminClient.mockReturnValue({ from: vi.fn(() => ({ select })) });
+    const { lessonResources } = await import("@/app/admin/actions");
+    expect(await lessonResources(ID)).toEqual([{ id: ID, title: "Guide", type: "pdf" }]);
+    expect(eq).toHaveBeenCalledWith("lesson_id", ID);
+    expect(order).toHaveBeenCalledWith("title");
   });
 });

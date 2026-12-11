@@ -2,6 +2,7 @@
 
 import { useCallback, useId, useRef, useState } from "react";
 import { CropDialog } from "@/components/admin/CropDialog";
+import { DropZone } from "@/components/admin/DropZone";
 import { labelClass } from "@/components/admin/Field";
 import { Icon } from "@/components/ui/Icon";
 import { MAX_SOURCE_BYTES, type Crop, type PendingImage, type PickedImage } from "@/lib/image-crop";
@@ -23,7 +24,7 @@ type Cropping = {
 };
 
 /** An <img> for a Blob; the object URL lives as long as the element shows that blob. */
-function BlobImage({ blob, alt }: { blob: Blob; alt: string }) {
+export function BlobImage({ blob, alt }: { blob: Blob; alt: string }) {
   const ref = useCallback(
     (img: HTMLImageElement | null) => {
       if (!img) return;
@@ -124,36 +125,38 @@ export function ImagePicker({
   }
 
   return (
-    <div className="flex flex-col gap-gutter-xs">
+    <div className="flex w-full max-w-md flex-col gap-gutter-xs">
       <p className={labelClass}>{fieldLabel}</p>
-      <input
-        ref={input}
-        id={inputId}
-        type="file"
-        accept={ACCEPT.join(",")}
-        aria-label={fieldLabel}
-        onChange={(event) => choose(event.target.files?.[0])}
-        className="sr-only"
-      />
       {hasImage ? (
-        <div className="relative aspect-video w-full overflow-hidden rounded-md bg-surface-container">
-          {pending ? (
-            <BlobImage blob={pending.output} alt={label} />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element -- CDN image, shown as is
-            <img src={publicUrl("thumbnails", current!.path)} alt={label} className="absolute inset-0 h-full w-full object-cover" />
-          )}
-        </div>
+        <>
+          <input
+            ref={input}
+            id={inputId}
+            type="file"
+            accept={ACCEPT.join(",")}
+            aria-label={fieldLabel}
+            onChange={(event) => choose(event.target.files?.[0])}
+            className="sr-only"
+          />
+          <div className="relative aspect-video w-full overflow-hidden rounded-md bg-surface-container">
+            {pending ? (
+              <BlobImage blob={pending.output} alt={label} />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- CDN image, shown as is
+              <img src={publicUrl("thumbnails", current!.path)} alt={label} className="absolute inset-0 h-full w-full object-cover" />
+            )}
+          </div>
+        </>
       ) : (
-        <button
-          type="button"
-          onClick={() => input.current?.click()}
-          className="flex aspect-video w-full flex-col items-center justify-center gap-gutter-xs rounded-md border border-dashed border-outline px-gutter-md text-center hover:bg-surface-container-low"
-        >
-          <Icon name="add_photo_alternate" className="text-headline-md text-on-surface-variant" />
-          <span className="font-body text-body-md text-on-surface">Drop an image or click to browse</span>
-          <span className="font-body text-body-sm text-on-surface-variant">JPG, PNG or WebP up to 20 MB</span>
-        </button>
+        <DropZone
+          id={inputId}
+          label={fieldLabel}
+          accept={ACCEPT.join(",")}
+          title="Drop an image or click to browse"
+          hint="JPG, PNG or WebP up to 20 MB"
+          icon="add_photo_alternate"
+          onFile={choose}
+        />
       )}
       {hasImage && (
         <div className="flex flex-wrap gap-gutter-xs">

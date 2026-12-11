@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  acceptsFile,
   attachmentsLine,
   isResourcePath,
   isThumbnailPath,
@@ -60,5 +61,26 @@ describe("attachmentsLine", () => {
     expect(attachmentsLine(["worksheet", "worksheet"])).toBe("Includes 2 PDF worksheets");
     expect(attachmentsLine(["audio"])).toBe("Includes 1 audio guide");
     expect(attachmentsLine(["poster", "pdf", "pdf"])).toBe("Includes 2 PDF guides, 1 PDF poster");
+  });
+});
+
+describe("acceptsFile", () => {
+  const file = (name: string, type: string) => new File(["x"], name, { type });
+  const RESOURCES = "application/pdf,image/png,image/jpeg,audio/mpeg,.pdf,.png,.jpg,.jpeg,.mp3";
+
+  it("takes a file whose MIME type or extension is listed", () => {
+    expect(acceptsFile(RESOURCES, file("guide.pdf", "application/pdf"))).toBe(true);
+    expect(acceptsFile(RESOURCES, file("Song.MP3", ""))).toBe(true); // no type, extension case ignored
+  });
+  it("refuses anything else", () => {
+    expect(acceptsFile(RESOURCES, file("x.exe", "application/x-msdownload"))).toBe(false);
+    expect(acceptsFile("image/jpeg,image/png,image/webp", file("guide.pdf", "application/pdf"))).toBe(false);
+  });
+  it("understands wildcards like video/*", () => {
+    expect(acceptsFile("video/*", file("level.mp4", "video/mp4"))).toBe(true);
+    expect(acceptsFile("video/*", file("level.mp3", "audio/mpeg"))).toBe(false);
+  });
+  it("takes anything when accept is empty", () => {
+    expect(acceptsFile("", file("x.bin", ""))).toBe(true);
   });
 });

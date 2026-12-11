@@ -1,7 +1,5 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoUploader } from "@/components/admin/VideoUploader";
-import { Icon } from "@/components/ui/Icon";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getAdminCourse } from "@/lib/admin-content";
 
@@ -16,18 +14,6 @@ export default async function UploadVideoPage({ params }: PageProps<"/admin/cont
   if (!course) notFound();
 
   return (
-    <main className="flex max-w-3xl flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-gutter-lg">
-      <div className="flex items-center gap-gutter-sm">
-        <Link
-          href={`/admin/content/courses/${course.id}`}
-          aria-label="Back to course videos"
-          className="rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
-        >
-          <Icon name="arrow_back" className="text-title-md" />
-        </Link>
-        <h1 className="font-headline text-headline-lg text-on-surface">Upload Video</h1>
-      </div>
-      <VideoUploader courseId={course.id} courseTitle={course.title} />
-    </main>
+    <VideoUploader courseId={course.id} courseTitle={course.title} />
   );
 }

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/admin-auth";
 import { createVideo, deleteVideo, getVideo, signTusUpload } from "@/lib/bunny";
 import { isResourcePath, isThumbnailPath, nextFreeSlug, slugify } from "@/lib/content-utils";
+import { listLessonResources, type LessonResource } from "@/lib/admin-content";
 import { isCrop, staleThumbnailObjects, type Crop, type PickedImage } from "@/lib/image-crop";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -532,6 +533,13 @@ export async function setPublished(input: {
   if (data.length === 0) return fail("Not found.");
   refreshContent();
   return { ok: true };
+}
+
+/** AD2b's "Lesson Resources" list, refreshed after "+ Attach Resource" in another tab. */
+export async function lessonResources(lessonId: string): Promise<LessonResource[]> {
+  await requireAdmin();
+  if (!uuid.safeParse(lessonId).success) return [];
+  return listLessonResources(lessonId);
 }
 
 // ---------------------------------------------------------------------------

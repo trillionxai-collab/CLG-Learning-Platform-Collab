@@ -1,17 +1,58 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Upload } from "tus-js-client";
-import { createLessonUpload, saveLesson } from "@/app/admin/actions";
-import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
+import { createLessonUpload, lessonResources, saveLesson } from "@/app/admin/actions";
+import { DropZone } from "@/components/admin/DropZone";
+import { Field, fieldClass, labelClass, primaryButton, secondaryButton } from "@/components/admin/Field";
+import { FileCard } from "@/components/admin/FileCard";
 import { ImagePicker } from "@/components/admin/ImagePicker";
+import { ToggleCard } from "@/components/admin/ToggleCard";
+import { UploadPageLayout } from "@/components/admin/UploadPageLayout";
 import { Icon } from "@/components/ui/Icon";
-import { formatBytes } from "@/lib/format";
+import type { LessonResource } from "@/lib/admin-content";
+import { formatClock } from "@/lib/format";
 import type { PendingImage } from "@/lib/image-crop";
 import { saveWithImage } from "@/lib/thumbnail-upload";
 
 type Phase = "idle" | "uploading" | "interrupted" | "done";
+
+const TYPE_ICON: Record<string, string> = {
+  pdf: "picture_as_pdf",
+  poster: "image",
+  worksheet: "assignment",
+  audio: "headphones",
+};
+const smallPrimary =
+  "rounded-full bg-primary px-gutter-md py-gutter-xs font-label text-label-lg text-on-primary hover:bg-on-primary-container disabled:opacity-50";
+
+/** The video's first frame; reports its length once the metadata is in. */
+function VideoPreview({ file, onDuration }: { file: File; onDuration: (seconds: number) => void }) {
+  const ref = useCallback(
+    (video: HTMLVideoElement | null) => {
+      if (!video) return;
+      const url = URL.createObjectURL(file);
+      video.src = url;
+      return () => URL.revokeObjectURL(url);
+    },
+    [file],
+  );
+  return (
+    <video
+      ref={ref}
+      preload="metadata"
+      muted
+      playsInline
+      aria-hidden
+      onLoadedMetadata={(event) => {
+        const seconds = event.currentTarget.duration;
+        if (Number.isFinite(seconds)) onDuration(seconds);
+      }}
+      className="absolute inset-0 h-full w-full object-cover"
+    />
+  );
+}
 
 /**
  * AD2b: the new-video form. Choosing the video asks the server for a Bunny
@@ -29,7 +70,9 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
   const [freePreview, setFreePreview] = useState(false);
   const [image, setImage] = useState<PendingImage | null>(null);
   const [lessonId, setLessonId] = useState<string | null>(null);
-  const [file, setFile] = useState<{ name: string; size: number } | null>(null);
+  const [file, setFile] = useState<{ file: File } | null>(null);
+  const [duration, setDuration] = useState(0);
+  const [resources, setResources] = useState<LessonResource[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState("");
@@ -44,6 +87,19 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
     return () => window.removeEventListener("online", resume);
   });
 
+  // Resources attached in another tab ("+ Attach Resource") show when this tab gets focus again.
+  useEffect(() => {
+    if (!lessonId) return;
+    const load = () => {
+      lessonResources(lessonId)
+        .then(setResources)
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, [lessonId]);
+
   function resumeUpload() {
     setError("");
     setPhase("uploading");
@@ -57,7 +113,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
       setError("Enter a video title first.");
       return;
     }
-    setFile({ name: chosen.name, size: chosen.size });
+    setFile({ file: chosen });
     setPercent(0);
     setPhase("uploading");
 
@@ -69,6 +125,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
     }
     if (!created.ok) {
       setError(created.error);
+      setFile(null);
       setPhase("idle");
       return;
     }
@@ -126,15 +183,68 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
   }
 
   const canSave = phase === "done" && !saving;
+  const state = phase === "idle" ? "uploading" : phase;
 
   return (
-    <form
-      onSubmit={(event) => event.preventDefault()}
-      className="flex flex-col gap-gutter-lg rounded-md border border-outline-variant p-gutter-lg"
+    <UploadPageLayout
+      title="Upload Video & Resource"
+      backHref={`/admin/content/courses/${courseId}`}
+      backLabel="Back to course videos"
+      actions={
+        <>
+          <button type="button" disabled={!canSave} onClick={() => void save("draft")} className={secondaryButton}>
+            Save as Unpublished
+          </button>
+          <button type="button" disabled={!canSave} onClick={() => void save("published")} className={primaryButton}>
+            Publish Video
+          </button>
+        </>
+      }
+      mobileAction={
+        <button type="button" disabled={!canSave} onClick={() => void save("published")} className={smallPrimary}>
+          Publish
+        </button>
+      }
+      footer={
+        <>
+          <button type="button" disabled={!canSave} onClick={() => void save("draft")} className={secondaryButton}>
+            Save Unpublished
+          </button>
+          <button type="button" disabled={!canSave} onClick={() => void save("published")} className={primaryButton}>
+            Publish Now
+          </button>
+        </>
+      }
+      aside={
+        file ? (
+          <FileCard
+            name={file.file.name}
+            sizeBytes={file.file.size}
+            icon="movie"
+            media={<VideoPreview file={file.file} onDuration={setDuration} />}
+            badge={duration ? formatClock(duration) : undefined}
+            percent={percent}
+            state={state}
+            onResume={resumeUpload}
+          />
+        ) : (
+          <DropZone
+            id="video-file"
+            label="Video file"
+            accept="video/*"
+            title="Drop a video or click to browse"
+            hint="MP4, MOV or WebM. Enter the title first."
+            icon="video_call"
+            onFile={(chosen) => void choose(chosen)}
+          />
+        )
+      }
     >
-      <p className="font-body text-body-md text-on-surface-variant">
-        Adding to <span className="font-title text-title-sm text-on-surface">{courseTitle}</span>
-      </p>
+      {error && (
+        <p role="alert" className="font-body text-body-md text-error">
+          {error}
+        </p>
+      )}
 
       <Field label="Video Title" htmlFor="video-title">
         <input
@@ -152,98 +262,53 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
           id="video-description"
           value={description}
           maxLength={2000}
-          rows={3}
+          rows={4}
           onChange={(event) => setDescription(event.target.value)}
           className={fieldClass}
         />
       </Field>
 
-      <Field label="Video file" htmlFor="video-file">
-        <input
-          id="video-file"
-          type="file"
-          accept="video/*"
-          disabled={phase !== "idle"}
-          onChange={(event) => void choose(event.target.files?.[0])}
-          className="font-body text-body-md text-on-surface file:mr-gutter-md file:rounded-full file:border-0 file:bg-surface-container file:px-gutter-md file:py-gutter-sm file:font-label file:text-label-lg"
-        />
-        {file && (
-          <div className="flex items-center gap-gutter-sm rounded-md bg-surface-container-low p-gutter-sm">
-            <Icon name="movie" className="text-title-md text-on-surface-variant" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-title text-title-sm text-on-surface">{file.name}</p>
-              <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-                {formatBytes(file.size)} •{" "}
-                {phase === "done" ? "Upload complete (100%)" : phase === "interrupted" ? `Paused at ${percent}%` : `Uploading ${percent}%`}
-              </p>
-              {phase !== "done" && (
-                <div
-                  role="progressbar"
-                  aria-label="Video upload"
-                  aria-valuenow={percent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  className="mt-gutter-xs h-1 overflow-hidden rounded-full bg-surface-container-high"
-                >
-                  <div className="h-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
-                </div>
-              )}
-            </div>
-            {phase === "interrupted" && (
-              <button
-                type="button"
-                onClick={resumeUpload}
-                className="rounded-full border border-outline-variant px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container"
-              >
-                Resume upload
-              </button>
-            )}
-          </div>
-        )}
+      <Field label="Topic / Course" htmlFor="video-course">
+        <input id="video-course" value={courseTitle} readOnly className={`${fieldClass} bg-surface-container-low text-on-surface-variant`} />
       </Field>
 
       <ImagePicker label="Thumbnail" current={null} pending={image} onChange={setImage} />
 
-      <label className="flex items-center justify-between gap-gutter-md rounded-md bg-surface-container-low p-gutter-md">
-        <span>
-          <span className="block font-title text-title-sm text-on-surface">Free Preview Video (Optional)</span>
-          <span className="block font-body text-body-sm text-on-surface-variant">
-            Non-enrolled learners can watch it as a course preview. One per course.
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          checked={freePreview}
-          onChange={(event) => setFreePreview(event.target.checked)}
-          aria-label="Free Preview Video (Optional)"
-          className="h-5 w-5 accent-primary"
-        />
-      </label>
+      <section aria-labelledby="lesson-resources" className="flex flex-col gap-gutter-sm">
+        <h2 id="lesson-resources" className={labelClass}>
+          Lesson Resources (PDFs &amp; Guides)
+        </h2>
+        {resources.length > 0 && (
+          <ul className="flex flex-col divide-y divide-outline-variant rounded-md border border-outline-variant">
+            {resources.map((resource) => (
+              <li key={resource.id} className="flex items-center gap-gutter-sm p-gutter-sm">
+                <Icon name={TYPE_ICON[resource.type] ?? "description"} className="text-title-md text-on-surface-variant" />
+                <span className="min-w-0 flex-1 truncate font-body text-body-md text-on-surface">{resource.title}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {lessonId ? (
+          <a
+            href={`/admin/content/resources/new?courseId=${courseId}&lessonId=${lessonId}`}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex items-center gap-gutter-xs self-start rounded-full border border-dashed border-outline px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container-low"
+          >
+            <Icon name="add" className="text-title-sm" />
+            Attach Resource
+          </a>
+        ) : (
+          <p className="font-body text-body-sm text-on-surface-variant">Upload the video first to attach resources.</p>
+        )}
+      </section>
 
-      {error && (
-        <p role="alert" className="font-body text-body-md text-error">
-          {error}
-        </p>
-      )}
-
-      <div className="flex flex-wrap justify-end gap-gutter-sm">
-        <button
-          type="button"
-          disabled={!canSave}
-          onClick={() => void save("draft")}
-          className={secondaryButton}
-        >
-          Save as Unpublished
-        </button>
-        <button
-          type="button"
-          disabled={!canSave}
-          onClick={() => void save("published")}
-          className={primaryButton}
-        >
-          Publish Video
-        </button>
-      </div>
-    </form>
+      <ToggleCard
+        label="Free Preview Video (Optional)"
+        description="Non-enrolled learners can watch it as a course preview. One per course."
+        checked={freePreview}
+        onChange={setFreePreview}
+      />
+    </UploadPageLayout>
   );
 }
