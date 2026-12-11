@@ -121,7 +121,7 @@ test.describe("saved", () => {
 
   test("saving a lesson lists it under Lessons", async ({ page }) => {
     await learner(page);
-    const { data } = await db().from("lessons").select("id").eq("video_public_id", "seed/lesson-1-1").single();
+    const { data } = await db().from("lessons").select("id").eq("bunny_video_id", "seed-video-1-1").single();
     await page.goto(`/courses/vijaya-basics/lessons/${data!.id}`);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();

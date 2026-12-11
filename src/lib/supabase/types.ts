@@ -171,6 +171,7 @@ export type Database = {
       }
       lessons: {
         Row: {
+          bunny_video_id: string
           course_id: string
           created_at: string
           description: string
@@ -182,9 +183,9 @@ export type Database = {
           thumbnail_path: string | null
           title: string
           updated_at: string
-          video_public_id: string
         }
         Insert: {
+          bunny_video_id: string
           course_id: string
           created_at?: string
           description?: string
@@ -196,9 +197,9 @@ export type Database = {
           thumbnail_path?: string | null
           title: string
           updated_at?: string
-          video_public_id: string
         }
         Update: {
+          bunny_video_id?: string
           course_id?: string
           created_at?: string
           description?: string
@@ -210,7 +211,6 @@ export type Database = {
           thumbnail_path?: string | null
           title?: string
           updated_at?: string
-          video_public_id?: string
         }
         Relationships: [
           {

@@ -53,14 +53,14 @@ insert into public.courses (id, slug, title, description, topic, status, sort_or
    'A course still being written.',
    'Reconnection', 'draft', 3);
 
--- Lessons. video_public_id values are fake but stable: seed/lesson-<course>-<lesson>.
-insert into public.lessons (course_id, position, title, description, video_public_id, duration_seconds, status, is_free_preview) values
-  ('c0000000-0000-0000-0000-000000000001', 1, 'What is Vijaya?', 'The leaf, the plant and the name.', 'seed/lesson-1-1', 312, 'published', true),
-  ('c0000000-0000-0000-0000-000000000001', 2, 'Vijaya in Ayurvedic texts', 'Where it appears and how it was prepared.', 'seed/lesson-1-2', 547, 'published', false),
-  ('c0000000-0000-0000-0000-000000000001', 3, 'Leaf, seed and flower', 'What differs between parts of the plant.', 'seed/lesson-1-3', 486, 'published', false),
-  ('c0000000-0000-0000-0000-000000000001', 4, 'Using it responsibly', 'Dosage, timing and the law in India.', 'seed/lesson-1-4', 655, 'published', false),
-  ('c0000000-0000-0000-0000-000000000002', 1, 'Why calm matters', 'How stress shows up in the body.', 'seed/lesson-2-1', 268, 'published', true),
-  ('c0000000-0000-0000-0000-000000000002', 2, 'Breathing for the busy', 'Three short breathing practices.', 'seed/lesson-2-2', 421, 'published', false),
-  ('c0000000-0000-0000-0000-000000000002', 3, 'A better night''s sleep', 'An evening routine that sticks.', 'seed/lesson-2-3', 593, 'published', false),
-  ('c0000000-0000-0000-0000-000000000002', 4, 'Building the habit', 'Making the practices part of your day.', 'seed/lesson-2-4', 377, 'published', false),
-  ('c0000000-0000-0000-0000-000000000003', 1, 'Coming soon', 'Draft lesson.', 'seed/lesson-3-1', 240, 'draft', false);
+-- Lessons. bunny_video_id values are fake but stable: seed-video-<course>-<lesson>.
+insert into public.lessons (course_id, position, title, description, bunny_video_id, duration_seconds, status, is_free_preview) values
+  ('c0000000-0000-0000-0000-000000000001', 1, 'What is Vijaya?', 'The leaf, the plant and the name.', 'seed-video-1-1', 312, 'published', true),
+  ('c0000000-0000-0000-0000-000000000001', 2, 'Vijaya in Ayurvedic texts', 'Where it appears and how it was prepared.', 'seed-video-1-2', 547, 'published', false),
+  ('c0000000-0000-0000-0000-000000000001', 3, 'Leaf, seed and flower', 'What differs between parts of the plant.', 'seed-video-1-3', 486, 'published', false),
+  ('c0000000-0000-0000-0000-000000000001', 4, 'Using it responsibly', 'Dosage, timing and the law in India.', 'seed-video-1-4', 655, 'published', false),
+  ('c0000000-0000-0000-0000-000000000002', 1, 'Why calm matters', 'How stress shows up in the body.', 'seed-video-2-1', 268, 'published', true),
+  ('c0000000-0000-0000-0000-000000000002', 2, 'Breathing for the busy', 'Three short breathing practices.', 'seed-video-2-2', 421, 'published', false),
+  ('c0000000-0000-0000-0000-000000000002', 3, 'A better night''s sleep', 'An evening routine that sticks.', 'seed-video-2-3', 593, 'published', false),
+  ('c0000000-0000-0000-0000-000000000002', 4, 'Building the habit', 'Making the practices part of your day.', 'seed-video-2-4', 377, 'published', false),
+  ('c0000000-0000-0000-0000-000000000003', 1, 'Coming soon', 'Draft lesson.', 'seed-video-3-1', 240, 'draft', false);

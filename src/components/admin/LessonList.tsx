@@ -299,7 +299,7 @@ export function LessonList({
 
       <Modal open={deleting !== null} title="Delete this video?" onClose={() => setDeleting(null)}>
         <p className="font-body text-body-md text-on-surface-variant">
-          {deleting?.title} will be removed from this course and deleted from Cloudinary. This cannot be undone.
+          {deleting?.title} will be removed from this course and deleted from Bunny. This cannot be undone.
         </p>
         {error && (
           <p role="alert" className="font-body text-body-md text-error">

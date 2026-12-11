@@ -4,7 +4,7 @@
  * `./env` (server-only).
  *
  * Each variable is checked when it is read, not all at once, so a service
- * that is not connected yet (Razorpay, Cloudinary) only breaks the code that uses it.
+ * that is not connected yet (Razorpay, Bunny) only breaks the code that uses it.
  */
 
 type Readers = Record<string, () => string | undefined>;
@@ -44,16 +44,15 @@ export function createEnv<R extends Readers, O extends keyof R = never>(
 export const publicReaders = {
   NEXT_PUBLIC_SUPABASE_URL: () => process.env.NEXT_PUBLIC_SUPABASE_URL,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: () => process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-  NEXT_PUBLIC_GUIDE_VIDEO_URL: () => process.env.NEXT_PUBLIC_GUIDE_VIDEO_URL,
+  NEXT_PUBLIC_GUIDE_VIDEO_ID: () => process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID,
   NEXT_PUBLIC_RAZORPAY_KEY_ID: () => process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: () => process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
   NEXT_PUBLIC_SITE_URL: () => process.env.NEXT_PUBLIC_SITE_URL,
 };
 
 export const publicOptional = [
-  // A public video URL (the guide is shown before sign-in). When empty the
-  // sign-in card keeps the plain thumbnail.
-  "NEXT_PUBLIC_GUIDE_VIDEO_URL",
+  // When empty the sign-in card keeps the plain thumbnail.
+  "NEXT_PUBLIC_GUIDE_VIDEO_ID",
   // When empty the Turnstile widget is not rendered. The secret key lives in
   // the Supabase dashboard, not here.
   "NEXT_PUBLIC_TURNSTILE_SITE_KEY",

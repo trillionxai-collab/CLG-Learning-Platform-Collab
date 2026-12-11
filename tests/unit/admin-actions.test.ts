@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Every admin content action asks `requireAdmin()` first. When it rejects
  * (a learner or a signed-out caller), the action rejects too and touches
- * neither the database nor Cloudinary.
+ * neither the database nor Bunny.
  */
 
 const NOT_ADMIN = new Error("NEXT_HTTP_ERROR_FALLBACK;404");
@@ -13,13 +13,13 @@ vi.mock("@/lib/admin-auth", () => ({ requireAdmin: () => requireAdmin() }));
 const createAdminClient = vi.fn();
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => createAdminClient() }));
 
-const cloudinary = {
-  newLessonPublicId: vi.fn(),
-  signVideoUpload: vi.fn(),
-  getVideo: vi.fn(),
+const bunny = {
+  createVideo: vi.fn(),
   deleteVideo: vi.fn(),
+  getVideo: vi.fn(),
+  signTusUpload: vi.fn(),
 };
-vi.mock("@/lib/cloudinary", () => cloudinary);
+vi.mock("@/lib/bunny", () => bunny);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 const ID = "123e4567-e89b-42d3-a456-426614174000";
@@ -28,7 +28,7 @@ const PATH = `standalone/${ID}.pdf`;
 beforeEach(() => {
   requireAdmin.mockReset();
   createAdminClient.mockReset();
-  Object.values(cloudinary).forEach((fn) => fn.mockReset());
+  Object.values(bunny).forEach((fn) => fn.mockReset());
 });
 
 describe("admin actions when the caller is not an admin", () => {
@@ -44,7 +44,6 @@ describe("admin actions when the caller is not an admin", () => {
         }),
     ],
     ["createLessonUpload", async () => (await import("@/app/admin/actions")).createLessonUpload({ courseId: ID, title: "x" })],
-    ["resignLessonUpload", async () => (await import("@/app/admin/actions")).resignLessonUpload(ID)],
     [
       "saveLesson",
       async () =>
@@ -80,7 +79,7 @@ describe("admin actions when the caller is not an admin", () => {
     requireAdmin.mockRejectedValue(NOT_ADMIN);
     await expect(call()).rejects.toBe(NOT_ADMIN);
     expect(createAdminClient).not.toHaveBeenCalled();
-    Object.values(cloudinary).forEach((fn) => expect(fn).not.toHaveBeenCalled());
+    Object.values(bunny).forEach((fn) => expect(fn).not.toHaveBeenCalled());
   });
 });
 

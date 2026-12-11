@@ -1,24 +1,24 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BunnyPlayer } from "@/components/course/BunnyPlayer";
 import { LessonRow, type LessonRowState } from "@/components/course/LessonRow";
 import { ResourceRow } from "@/components/course/ResourceRow";
 import { SaveButton } from "@/components/course/SaveButton";
 import { ShareButton } from "@/components/course/ShareButton";
 import { UnlockModalProvider } from "@/components/course/UnlockModal";
-import { VideoPlayer } from "@/components/course/VideoPlayer";
 import { WatchTabs } from "@/components/course/WatchTabs";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { canWatchLesson, getViewer } from "@/lib/access";
+import { signEmbedUrl } from "@/lib/bunny";
 import {
   getCourseResources,
   getLessonProgress,
-  getLessonVideoPublicId,
+  getLessonVideoId,
   getPublishedCourse,
   type LessonItem,
 } from "@/lib/catalog";
-import { signedVideoUrl } from "@/lib/cloudinary";
 import { formatBytes, lessonCountLabel } from "@/lib/format";
 import { isSaved } from "@/lib/library";
 import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
@@ -43,15 +43,15 @@ export default async function WatchLessonPage({
   // The playlist only holds published lessons of a published course.
   const canWatch = canWatchLesson(viewer, { status: "published", is_free_preview: lesson.isFreePreview });
 
-  const [progress, resources, videoUrl, saved] = await Promise.all([
+  const [progress, resources, embedUrl, saved] = await Promise.all([
     getLessonProgress(
       viewer.userId,
       course.lessons.map((l) => l.id),
     ),
     getCourseResources(course.id),
-    // Locked lessons never reach the signing code, so no video URL (and no
-    // public id) exists anywhere in the response.
-    canWatch ? getLessonVideoPublicId(lesson.id).then((publicId) => signedVideoUrl(publicId)) : null,
+    // Locked lessons never reach the signing code, so no embed URL (and no
+    // video id) exists anywhere in the response.
+    canWatch ? getLessonVideoId(lesson.id).then((videoId) => signEmbedUrl(videoId)) : null,
     isSaved(viewer.userId, { lessonId: lesson.id }),
   ]);
 
@@ -75,10 +75,10 @@ export default async function WatchLessonPage({
     <UnlockModalProvider initialItem={canWatch ? null : lessonName}>
       <main className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md md:px-gutter-lg lg:grid-cols-12">
         <section className="flex min-w-0 flex-col gap-gutter-md lg:col-span-8">
-          {videoUrl ? (
-            <VideoPlayer
+          {embedUrl ? (
+            <BunnyPlayer
               key={lesson.id}
-              src={videoUrl}
+              embedUrl={embedUrl}
               lessonId={lesson.id}
               title={lessonName}
               durationSeconds={lesson.durationSeconds}

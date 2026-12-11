@@ -83,7 +83,7 @@ test.describe("Discover", () => {
     const { data: lesson } = await db
       .from("lessons")
       .select("id")
-      .eq("video_public_id", "seed/lesson-1-2")
+      .eq("bunny_video_id", "seed-video-1-2")
       .single();
     expect(lesson).not.toBeNull();
     const { error } = await db.from("lesson_progress").insert({

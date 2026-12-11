@@ -38,14 +38,14 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Optional: ask the client to make the webhook answer after the WhatsApp step ("When Last Node Finishes") with an error status on failure. Today it answers `Workflow was started` at once, so the app can't tell when WhatsApp fails to deliver
 - [ ] Sign up once on production with a real number and check the WhatsApp message arrives
 
-## Cloudinary
+## Bunny Stream library
 
-- [ ] Client account's cloud name, API key and API secret set in Vercel (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
-- [ ] Token-based access asked for (Cloudinary support; premium feature). Once on, set `CLOUDINARY_AUTH_TOKEN_KEY` so signed video URLs expire
-- [ ] Confirmed with Cloudinary support (email) that cannabis-education content is allowed
-- [ ] Usage alerts set in the Cloudinary console (storage, bandwidth, transformations)
-- [ ] Moving from the demo Cloudinary account to the client's: change `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` in Vercel and redeploy. Videos uploaded on the demo account stay there, so upload those lessons again (or delete them) after the switch
-- [ ] The client's 7 existing videos made private (Rename with `to_type: authenticated`, which breaks their current public links) or uploaded again through the admin page
+- [ ] Token authentication on
+- [ ] MediaCage Basic on
+- [ ] Allowed referrer `learn.cannalogic.in`
+- [ ] "Keep original files" on
+- [ ] India coverage in the Standard network
+- [ ] Confirmed with Bunny support (email) that cannabis-education content is allowed
 
 ## Razorpay
 
@@ -60,8 +60,8 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Project region `bom1`
 - [ ] `NEXT_PUBLIC_*` variables are baked into the build, so changing one in Vercel needs a redeploy (a new build), not just a restart
 - [ ] Every variable from `.env.example` set for Production (`RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID` must be the same live key; `NEXT_PUBLIC_SITE_URL=https://learn.cannalogic.in`)
-- [ ] Services can be connected one at a time, Supabase first: each variable is checked only when it is used. Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) is enough for sign-in, Discover and the admin pages; Cloudinary (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) is needed for video upload and lesson playback; the sign-in guide video is an optional public URL (`NEXT_PUBLIC_GUIDE_VIDEO_URL`); Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) is needed for checkout and the payment webhook; WhatsApp (`WHATSAPP_OTP_WEBHOOK_URL`, `PHONE_CODE_SECRET`) is needed for sign-up and for password reset by mobile
-- [ ] `RAZORPAY_API_BASE` and `CLOUDINARY_API_BASE` are **not** set in production (test-only overrides for local mock servers)
+- [ ] Services can be connected one at a time, Supabase first: each variable is checked only when it is used. Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) is enough for sign-in, Discover and the admin pages; Bunny (`BUNNY_LIBRARY_ID`, `BUNNY_API_KEY`, `BUNNY_TOKEN_KEY`) is needed for video upload, lesson playback and the sign-in guide video; Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) is needed for checkout and the payment webhook; WhatsApp (`WHATSAPP_OTP_WEBHOOK_URL`, `PHONE_CODE_SECRET`) is needed for sign-up and for password reset by mobile
+- [ ] `RAZORPAY_API_BASE` and `BUNNY_API_BASE` are **not** set in production (test-only overrides for local mock servers)
 - [ ] Node.js 22 (supabase-js needs 22+). `package.json` has `engines.node "22.x"`, which Vercel follows; confirm the project setting (Settings, Build and Deployment, Node.js Version) shows 22.x. Locally, `mise.toml` pins Node 22.22.2
 - [ ] Domain `learn.cannalogic.in` added, with a CNAME at GoDaddy
 - [ ] Vercel Firewall: a rate-limit rule on POST requests to `/auth` (sign-up, sign-in, password reset)
@@ -70,7 +70,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 ## Manual end-to-end checks the automated tests could not cover
 
 - [ ] Razorpay test-mode payment, including the real webhook payload (the e2e tests use a stubbed checkout and hand-built webhook bodies)
-- [ ] Cloudinary playback events with a real video: confirm a lesson completes 3 seconds before the end
+- [ ] Bunny playback progress events (Player.js) with a real library: confirm a lesson completes 3 seconds before the end
 - [ ] Email change on hosted Supabase: confirm whether both codes (old and new address) are required; local config has `double_confirm_changes = true`
 - [ ] Certificate print layout (print preview and a saved PDF)
 

@@ -15,10 +15,10 @@ if (typeof WebSocket === "undefined") {
 // against this local mock (tests/e2e/razorpay-mock.mjs).
 const RAZORPAY_MOCK_PORT = 4010;
 
-// Admin content tests never call real Cloudinary: the dev server's API calls
-// and the browser's chunked uploads go to this local mock
-// (tests/e2e/cloudinary-mock.mjs).
-const CLOUDINARY_MOCK_PORT = 4011;
+// Admin content tests never call real Bunny: the dev server talks to this
+// local mock (tests/e2e/bunny-mock.mjs) and the specs fake the browser's tus
+// uploads with page.route.
+const BUNNY_MOCK_PORT = 4011;
 
 // Sign-up and reset tests never send real WhatsApp messages: the dev server
 // posts codes to this local stand-in for the n8n webhook
@@ -36,7 +36,7 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   // With reuseExistingServer, a dev server you started yourself is reused as
   // is: it needs RAZORPAY_API_BASE=http://127.0.0.1:4010/v1 for checkout tests,
-  // the CLOUDINARY_* values below for the admin content tests and the
+  // BUNNY_API_BASE=http://127.0.0.1:4011 for the admin content tests and the
   // WHATSAPP_*/PHONE_CODE_SECRET values for the auth tests.
   webServer: [
     {
@@ -46,9 +46,9 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: "node tests/e2e/cloudinary-mock.mjs",
-      url: `http://127.0.0.1:${CLOUDINARY_MOCK_PORT}/health`,
-      env: { CLOUDINARY_MOCK_PORT: String(CLOUDINARY_MOCK_PORT) },
+      command: "node tests/e2e/bunny-mock.mjs",
+      url: `http://127.0.0.1:${BUNNY_MOCK_PORT}/health`,
+      env: { BUNNY_MOCK_PORT: String(BUNNY_MOCK_PORT) },
       reuseExistingServer: !process.env.CI,
     },
     {
@@ -62,11 +62,7 @@ export default defineConfig({
       url: BASE_URL,
       env: {
         RAZORPAY_API_BASE: `http://127.0.0.1:${RAZORPAY_MOCK_PORT}/v1`,
-        // These override the demo account in .env.local.
-        CLOUDINARY_API_BASE: `http://127.0.0.1:${CLOUDINARY_MOCK_PORT}`,
-        CLOUDINARY_CLOUD_NAME: "local",
-        CLOUDINARY_API_KEY: "e2e-key",
-        CLOUDINARY_API_SECRET: "e2e-secret",
+        BUNNY_API_BASE: `http://127.0.0.1:${BUNNY_MOCK_PORT}`,
         WHATSAPP_OTP_WEBHOOK_URL: `http://127.0.0.1:${WHATSAPP_MOCK_PORT}/webhook/sent-otp`,
         WHATSAPP_OTP_WEBHOOK_SECRET: "",
         PHONE_CODE_SECRET: "e2e-phone-code-secret",

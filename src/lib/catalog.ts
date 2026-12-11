@@ -182,19 +182,18 @@ export async function getResumeLessonId(
 }
 
 /**
- * The Cloudinary public id of a lesson's video. Only for lessons the viewer
- * may watch: the page signs it on the server and must never pass the raw id
- * to the client.
+ * The Bunny video id of a lesson. Only for lessons the viewer may watch: the
+ * page signs it on the server and must never pass the raw id to the client.
  */
-export async function getLessonVideoPublicId(lessonId: string): Promise<string> {
+export async function getLessonVideoId(lessonId: string): Promise<string> {
   const supabase = await createServerClient();
   const { data, error } = await supabase
     .from("lessons")
-    .select("video_public_id")
+    .select("bunny_video_id")
     .eq("id", lessonId)
     .single();
   if (error) throw new Error(`Could not load video: ${error.message}`);
-  return data.video_public_id;
+  return data.bunny_video_id;
 }
 
 export type LessonProgressItem = { lessonId: string; lastPosition: number; completed: boolean };

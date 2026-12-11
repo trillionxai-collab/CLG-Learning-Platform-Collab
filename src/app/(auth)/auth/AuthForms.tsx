@@ -23,10 +23,10 @@ type Tab = "signin" | "signup";
 /** 0a. Sign In / Sign Up tabs with the platform guide video. */
 export function AuthForms({
   initialTab,
-  guideVideoUrl,
+  guideEmbedUrl,
 }: {
   initialTab: Tab;
-  guideVideoUrl: string | null;
+  guideEmbedUrl: string | null;
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
 
@@ -39,7 +39,7 @@ export function AuthForms({
         subtitle="Create a free account to browse all courses & materials"
       />
 
-      <GuideVideo videoUrl={guideVideoUrl} />
+      <GuideVideo embedUrl={guideEmbedUrl} />
 
       <div
         role="tablist"
@@ -78,25 +78,23 @@ export function AuthForms({
  * the auth page does not pull in the player by default. Without an embed URL
  * the thumbnail stays as a plain card.
  */
-function GuideVideo({ videoUrl }: { videoUrl: string | null }) {
+function GuideVideo({ embedUrl }: { embedUrl: string | null }) {
   const [playing, setPlaying] = useState(false);
 
   return (
     <section className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-low">
       <div className="relative aspect-video bg-on-surface">
-        {playing && videoUrl ? (
-          <video
-            src={videoUrl}
+        {playing && embedUrl ? (
+          <iframe
+            src={`${embedUrl}&autoplay=true`}
             title="How I can make use of this platform"
-            aria-label="How I can make use of this platform"
-            controls
-            autoPlay
-            playsInline
-            className="absolute inset-0 h-full w-full"
+            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            className="absolute inset-0 h-full w-full border-0"
           />
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-gutter-xs bg-on-surface/35 p-gutter-sm text-center">
-            {videoUrl ? (
+            {embedUrl ? (
               <button
                 type="button"
                 aria-label="Play the platform guide"

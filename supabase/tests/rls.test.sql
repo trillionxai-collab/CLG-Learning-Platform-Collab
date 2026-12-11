@@ -29,7 +29,7 @@ insert into public.courses (id, slug, title, topic, status) values
   ('cccccccc-0000-0000-0000-000000000002', 'test-draft', 'Draft', 'Test', 'draft');
 
 -- P1 published, P2 published, P3 draft (inside P); D1 published (inside D).
-insert into public.lessons (id, course_id, position, title, video_public_id, status, is_free_preview) values
+insert into public.lessons (id, course_id, position, title, bunny_video_id, status, is_free_preview) values
   ('11111111-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 1, 'P1', 'test-p1', 'published', true),
   ('11111111-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 2, 'P2', 'test-p2', 'published', false),
   ('11111111-0000-0000-0000-000000000003', 'cccccccc-0000-0000-0000-000000000001', 3, 'P3', 'test-p3', 'draft', false),
@@ -268,7 +268,7 @@ select lives_ok(
   'admin can insert courses'
 );
 select lives_ok(
-  $$ insert into public.lessons (course_id, position, title, video_public_id) values ('cccccccc-0000-0000-0000-000000000009', 1, 'A1', 'test-admin-1') $$,
+  $$ insert into public.lessons (course_id, position, title, bunny_video_id) values ('cccccccc-0000-0000-0000-000000000009', 1, 'A1', 'test-admin-1') $$,
   'admin can insert lessons'
 );
 select lives_ok(
@@ -324,7 +324,7 @@ select is(
 -- ---------------------------------------------------------------------------
 
 select throws_ok(
-  $$ insert into public.lessons (course_id, position, title, video_public_id, is_free_preview) values ('cccccccc-0000-0000-0000-000000000001', 9, 'P9', 'test-p9', true) $$,
+  $$ insert into public.lessons (course_id, position, title, bunny_video_id, is_free_preview) values ('cccccccc-0000-0000-0000-000000000001', 9, 'P9', 'test-p9', true) $$,
   '23505', null, 'a second free-preview lesson in the same course fails'
 );
 select throws_ok(
@@ -812,7 +812,7 @@ update public.profiles set full_name = 'Uma Three', phone = '+919111111103', cre
 -- Course Q: three published lessons. Course D (draft) already has D1.
 insert into public.courses (id, slug, title, topic, status) values
   ('cccccccc-0000-0000-0000-0000000000f1', 'test-list-q', 'Course Q', 'Test', 'published');
-insert into public.lessons (id, course_id, position, title, video_public_id, status) values
+insert into public.lessons (id, course_id, position, title, bunny_video_id, status) values
   ('11111111-0000-0000-0000-0000000000a1', 'cccccccc-0000-0000-0000-0000000000f1', 1, 'Q1', 'test-q1', 'published'),
   ('11111111-0000-0000-0000-0000000000a2', 'cccccccc-0000-0000-0000-0000000000f1', 2, 'Q2', 'test-q2', 'published'),
   ('11111111-0000-0000-0000-0000000000a3', 'cccccccc-0000-0000-0000-0000000000f1', 3, 'Q3', 'test-q3', 'published');
