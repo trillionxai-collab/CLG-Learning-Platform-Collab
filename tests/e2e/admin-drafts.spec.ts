@@ -21,6 +21,7 @@ test.setTimeout(90_000);
 let context: BrowserContext;
 let page: Page;
 let courseId = "";
+let otherCourseId = "";
 let resourceId = "";
 const thumbnails: string[] = [];
 
@@ -67,6 +68,13 @@ test.beforeAll(async ({ browser }) => {
     .single();
   if (course.error) throw course.error;
   courseId = course.data.id;
+  const other = await db()
+    .from("courses")
+    .insert({ slug: `other-${COURSE.toLowerCase().replaceAll(" ", "-")}`, title: `Other ${COURSE}`, topic: "Test Topic", status: "draft" })
+    .select("id")
+    .single();
+  if (other.error) throw other.error;
+  otherCourseId = other.data.id;
   const resource = await db()
     .from("resources")
     .insert({
@@ -91,7 +99,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   await db().from("resources").delete().eq("course_id", courseId);
-  await db().from("courses").delete().eq("id", courseId);
+  await db().from("courses").delete().in("id", [courseId, otherCourseId]);
   if (thumbnails.length) await db().storage.from("thumbnails").remove(thumbnails);
   await context?.close();
 });
@@ -197,4 +205,58 @@ test("a draft older than the saved record says so", async () => {
   await expect(page.getByLabel("Resource Title")).toHaveValue(`${RESOURCE} v2`);
   await expect(page.getByLabel("Description")).toHaveValue("Server text");
   await expect.poll(() => storedDraft(page, `resource:${resourceId}`)).toBeNull();
+});
+
+test("Escape twice keeps the course dialog usable", async () => {
+  await page.goto(coursePage());
+  await editCourse().click();
+  await courseDialog().getByLabel("Title").fill("Escaping");
+  await page.keyboard.press("Escape");
+  await expect(courseDialog().getByText("Discard unsaved changes?")).toBeVisible();
+  // Chrome closes the dialog on a second Escape without asking the page; do what it does.
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>("dialog[open]")!.close());
+  await expect(courseDialog()).toBeVisible();
+  await expect(courseDialog().getByText("Discard unsaved changes?")).toBeVisible();
+  await courseDialog().getByRole("button", { name: "Discard" }).click();
+  await expect(courseDialog()).toBeHidden();
+  await editCourse().click();
+  await expect(courseDialog()).toBeVisible();
+  await courseDialog().getByRole("button", { name: "Cancel" }).click();
+  await expect(courseDialog()).toBeHidden();
+});
+
+test("a new-resource draft stays with its course", async () => {
+  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  await page.getByLabel("Resource Title").fill("For the first course");
+  await expect.poll(() => storedDraft(page, `resource:new:${courseId}`)).not.toBeNull();
+
+  await page.goto(`/admin/content/resources/new?courseId=${otherCourseId}`);
+  await expect(page.getByLabel("Assign to Topic / Course")).toHaveValue(otherCourseId);
+  await expect(page.getByLabel("Resource Title")).toHaveValue("");
+  await expect(page.getByRole("status")).toHaveCount(0);
+
+  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  await expect(page.getByLabel("Resource Title")).toHaveValue("For the first course");
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect.poll(() => storedDraft(page, `resource:new:${courseId}`)).toBeNull();
+});
+
+test("a file dropped outside a drop zone is not opened", async () => {
+  // The course page has a saved thumbnail, so no drop zone is on it.
+  await page.goto(coursePage());
+  await expect(page.getByRole("heading", { name: "Manage Course Videos" })).toBeVisible();
+  // Polled: an event that arrives before React has hydrated the page is not covered yet.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(["x"], "photo.png", { type: "image/png" }));
+        return ["dragover", "drop"].map((type) => {
+          const event = new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true });
+          document.querySelector("main")!.dispatchEvent(event);
+          return event.defaultPrevented;
+        });
+      }),
+    )
+    .toEqual([true, true]);
 });

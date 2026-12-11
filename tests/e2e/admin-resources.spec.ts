@@ -420,6 +420,22 @@ test("Adjust crop re-crops without choosing the file again", async () => {
   coverPath = row.cover_path!;
 });
 
+test("dropping an image on the cover preview replaces it", async () => {
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  const uploads = trackUploads(page);
+  const preview = page.getByRole("img", { name: "Cover Preview" });
+  await expect(preview).toBeVisible();
+  await dropFile(page, preview, { name: "wide.png", mimeType: "image/png", buffer: readFileSync(fixture("wide.png")) });
+  const crop = page.getByRole("dialog", { name: "Crop image" });
+  await expect(crop).toBeVisible();
+  await crop.getByRole("button", { name: "Cancel" }).click();
+  await expect(crop).toBeHidden();
+
+  await dropFile(page, preview, { name: "guide.pdf", mimeType: "application/pdf", buffer: pdf("x") });
+  await expect(page.getByText("This file type isn't supported")).toBeVisible();
+  expect(uploads).toEqual([]);
+});
+
 test("cancelling the crop or undoing the change uploads nothing", async () => {
   await page.goto(`/admin/content/resources/${resourceId}`);
   const uploads = trackUploads(page);

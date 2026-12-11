@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Viewer } from "@/lib/access";
+import { DropGuard } from "@/components/admin/DropGuard";
 import { AdminNavLinks } from "./AdminNavLinks";
 
 /**
@@ -14,6 +15,7 @@ export function AdminShell({ viewer, children }: { viewer: Viewer; children: Rea
 
   return (
     <div className="flex min-h-screen flex-col bg-surface">
+      <DropGuard />
       <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-gutter-md border-b border-outline-variant bg-surface px-gutter-md md:h-14">
         <Link href="/admin" className="flex shrink-0 items-center gap-gutter-xs" aria-label="Cannalogic admin home">
           <Image src="/logo-mark.svg" alt="" width={32} height={32} priority className="h-7 w-7 md:h-8 md:w-8" />

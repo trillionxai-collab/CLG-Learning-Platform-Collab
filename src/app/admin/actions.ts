@@ -252,6 +252,18 @@ async function applyLessonChanges(id: string, changes: LessonChanges): Promise<D
     durationSeconds = Math.round(video.length);
   }
 
+  if (changes.isFreePreview !== current.data.is_free_preview) {
+    // One database function clears the course's other free previews and sets
+    // this one in the same transaction. It runs before the row update: the
+    // update must be the last step that can fail, because the browser deletes
+    // a new thumbnail it uploaded when the save fails.
+    const { error: previewError } = await db.rpc("set_lesson_free_preview", {
+      p_lesson_id: id,
+      p_enabled: changes.isFreePreview,
+    });
+    if (previewError) throw new Error(`Could not set free preview: ${previewError.message}`);
+  }
+
   const { error } = await db
     .from("lessons")
     .update({
@@ -268,15 +280,6 @@ async function applyLessonChanges(id: string, changes: LessonChanges): Promise<D
     await removeThumbnails(staleThumbnailObjects(old, changes.thumbnail));
   }
 
-  if (changes.isFreePreview !== current.data.is_free_preview) {
-    // One database function clears the course's other free previews and sets
-    // this one in the same transaction.
-    const { error: previewError } = await db.rpc("set_lesson_free_preview", {
-      p_lesson_id: id,
-      p_enabled: changes.isFreePreview,
-    });
-    if (previewError) throw new Error(`Could not set free preview: ${previewError.message}`);
-  }
   refreshContent();
   return { ok: true };
 }

@@ -138,7 +138,15 @@ export function ImagePicker({
             onChange={(event) => choose(event.target.files?.[0])}
             className="sr-only"
           />
-          <div className="relative aspect-video w-full overflow-hidden rounded-md bg-surface-container">
+          {/* Dropping another image on the preview replaces it, like "Replace image". */}
+          <div
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              choose(event.dataTransfer.files[0]);
+            }}
+            className="relative aspect-video w-full overflow-hidden rounded-md bg-surface-container"
+          >
             {pending ? (
               <BlobImage blob={pending.output} alt={label} />
             ) : (

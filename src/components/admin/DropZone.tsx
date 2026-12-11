@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { acceptsFile } from "@/lib/content-utils";
 
 /**
  * A dashed box that takes a file by drag-and-drop or by click (it is the
  * label of a hidden file input). Dropped files skip the browser's `accept`
- * filter, so a file of another type is refused here, before `onFile`. While
- * it is mounted, a drop that misses the box does nothing instead of opening
- * the file in the tab.
+ * filter, so a file of another type is refused here, before `onFile`. A drop
+ * that misses the box is ignored by `DropGuard` in the admin shell.
  */
 export function DropZone({
   id,
@@ -35,16 +34,6 @@ export function DropZone({
 }) {
   const [over, setOver] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const ignore = (event: DragEvent) => event.preventDefault();
-    window.addEventListener("dragover", ignore);
-    window.addEventListener("drop", ignore);
-    return () => {
-      window.removeEventListener("dragover", ignore);
-      window.removeEventListener("drop", ignore);
-    };
-  }, []);
 
   function take(file: File | undefined) {
     setError("");

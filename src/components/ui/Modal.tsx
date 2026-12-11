@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
 
 /**
@@ -21,13 +21,16 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // Bumped when the browser closes the dialog by itself (Chrome does on a
+  // second Escape): if the owner keeps it open (a form asking first), show it again.
+  const [closedByBrowser, setClosedByBrowser] = useState(0);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
-  }, [open]);
+  }, [open, closedByBrowser]);
 
   return (
     <dialog
@@ -35,7 +38,9 @@ export function Modal({
       aria-labelledby={titleId}
       // React passes a nested dialog's close event up the tree: only react to our own.
       onClose={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target !== event.currentTarget) return;
+        onClose();
+        setClosedByBrowser((n) => n + 1);
       }}
       // Escape asks the owner (a form may want to confirm) instead of closing at once.
       onCancel={(event) => {

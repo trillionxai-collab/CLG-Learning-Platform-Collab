@@ -9,6 +9,7 @@ import { DraftChip } from "@/components/admin/DraftNotice";
 import { primaryButton } from "@/components/admin/Field";
 import { FreePreviewCard } from "@/components/admin/FreePreviewCard";
 import { LessonList } from "@/components/admin/LessonList";
+import { newResourceDraftId } from "@/lib/drafts";
 import { ResourceTable } from "@/components/admin/ResourceTable";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
@@ -178,7 +179,7 @@ export function CourseManager({ course, editId }: { course: AdminCourse; editId:
               >
                 <Icon name="add" className="text-title-sm" />
                 Add Resource
-                <DraftChip form="resource" id="new" />
+                <DraftChip form="resource" id={newResourceDraftId(course.id, "")} />
               </Link>
             </div>
             {course.resources.length === 0 ? (

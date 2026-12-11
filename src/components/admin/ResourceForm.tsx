@@ -12,6 +12,7 @@ import { BlobImage, ImagePicker } from "@/components/admin/ImagePicker";
 import { ToggleCard } from "@/components/admin/ToggleCard";
 import { UploadPageLayout } from "@/components/admin/UploadPageLayout";
 import { isStale, useDraft } from "@/components/admin/useDraft";
+import { newResourceDraftId } from "@/lib/drafts";
 import { useLeaveWarning } from "@/components/admin/useLeaveWarning";
 import type { AdminResource, CourseOption } from "@/lib/admin-content";
 import type { PendingImage } from "@/lib/image-crop";
@@ -99,7 +100,8 @@ export function ResourceForm({
   const dirty = cover !== null || JSON.stringify(fields) !== JSON.stringify(server);
   const draft = useDraft<ResourceFields>({
     form: "resource",
-    id: resource?.id ?? "new",
+    // A new resource's draft belongs to the course and video it was started from.
+    id: resource?.id ?? newResourceDraftId(initialCourseId, initialLessonId),
     baseUpdatedAt: resource?.updatedAt ?? null,
     fields,
     image: cover,

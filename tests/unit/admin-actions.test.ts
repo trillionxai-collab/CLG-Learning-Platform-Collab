@@ -319,7 +319,7 @@ describe("image fields", () => {
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 
-  function lessonDb(removeError?: string) {
+  function lessonDb(removeError?: string, rpcError?: string) {
     const updates: Record<string, unknown>[] = [];
     const removed: Array<[string, string[]]> = [];
     const table = {
@@ -349,7 +349,8 @@ describe("image fields", () => {
         },
       }),
     };
-    createAdminClient.mockReturnValue({ from: () => table, storage });
+    const rpc = vi.fn(async () => ({ error: rpcError ? { message: rpcError } : null }));
+    createAdminClient.mockReturnValue({ from: () => table, storage, rpc });
     return { updates, removed };
   }
 
@@ -368,6 +369,24 @@ describe("image fields", () => {
     expect(result).toEqual({ ok: true });
     expect(updates[0]).toMatchObject({ thumbnail_path: P3, thumbnail_source_path: P2, thumbnail_crop: crop });
     expect(removed).toEqual([["thumbnails", [P1]]]);
+  });
+
+  it("saveLesson changes the free preview before the row, so a failure leaves the old image in place", async () => {
+    requireAdmin.mockResolvedValue();
+    const { updates, removed } = lessonDb(undefined, "rpc down");
+    const { saveLesson } = await import("@/app/admin/actions");
+    await expect(
+      saveLesson({
+        id: ID,
+        title: "x",
+        description: "",
+        status: "draft",
+        isFreePreview: true,
+        thumbnail: { path: P3, sourcePath: P2, crop },
+      }),
+    ).rejects.toThrow(/free preview/);
+    expect(updates).toEqual([]); // the row still points at the old image
+    expect(removed).toEqual([]); // and the old image was not deleted
   });
 
   it("saveLesson still succeeds when deleting the old image fails", async () => {

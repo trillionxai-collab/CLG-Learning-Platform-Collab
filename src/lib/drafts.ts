@@ -28,6 +28,11 @@ export function draftKey(userId: string, form: DraftForm, id: string): string {
   return `draft:${userId}:${form}:${id}`;
 }
 
+/** The draft id of a new resource started from this course and video ("-" for none). */
+export function newResourceDraftId(courseId: string, lessonId: string): string {
+  return `new:${courseId || "-"}:${lessonId || "-"}`;
+}
+
 export async function saveDraft<F>(key: string, draft: Draft<F>): Promise<void> {
   await set(key, draft, drafts());
 }
