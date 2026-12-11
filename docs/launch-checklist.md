@@ -10,7 +10,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Storage, Settings: global file size limit 1 GB (local `supabase/config.toml` already has `1GiB`; the hosted project has its own setting)
 - [ ] Auth, Hooks: enable the custom access token hook, `public.custom_access_token_hook`
 - [ ] Auth, Bot and Abuse Protection: enable CAPTCHA with Turnstile and enter the Turnstile secret key
-- [ ] Resend SMTP configured (copy the host, user and password settings from Resend's Supabase guide)
+- [x] Custom SMTP on: Hostinger mailbox `noreply@cannalogic.in`, host `smtp.hostinger.com` (without it, Supabase only emails org team members and the templates cannot be edited)
 - [ ] Email rate limit raised above the default 30/hour (Auth, Rate Limits)
 - [ ] The "Magic link or OTP", "Confirm sign up" and "Change email address" templates show only `{{ .Token }}` (local copy: `supabase/templates/code.html`; hosted templates are set in the dashboard)
 - [ ] Email provider on; phone provider off until SMS is set up
@@ -25,9 +25,10 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Site key set as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` in Vercel
 - [ ] Secret key set in Supabase (Auth, Bot and Abuse Protection)
 
-## Resend
+## Email (Hostinger)
 
-- [ ] Sending domain verified on cannalogic.in (needs DNS records at GoDaddy)
+- [ ] DKIM turned on for cannalogic.in in Hostinger's email settings, with the record added at GoDaddy (SPF already lists Hostinger; DMARC is `quarantine`, so any other sending service must be added to SPF/DKIM first or its mail goes to spam)
+- [ ] Check the mailbox's daily sending limit in hPanel (reportedly about 100 a day on the free email bundled with hosting); move to Brevo or ZeptoMail if sign-ups outgrow it
 
 ## WhatsApp codes (client's n8n)
 
