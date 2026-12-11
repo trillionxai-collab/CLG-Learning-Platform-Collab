@@ -452,9 +452,10 @@ test("a file over 1 GB is rejected in the browser", async ({ page }) => {
     });
   });
   await signIn(page, ADMIN);
+  // Uploads only: pages may still be loading public thumbnails from Storage.
   const storage: string[] = [];
   page.on("request", (r) => {
-    if (r.url().includes("/storage/v1/")) storage.push(r.url());
+    if (r.url().includes("/storage/v1/") && r.method() !== "GET") storage.push(r.url());
   });
 
   await page.goto("/admin/content/resources/new");

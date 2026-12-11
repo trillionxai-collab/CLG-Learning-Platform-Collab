@@ -223,7 +223,7 @@ test("a dropped file of the wrong type is refused", async () => {
   await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
   const storage: string[] = [];
   const record = (r: import("@playwright/test").Request) => {
-    if (r.url().includes("/storage/v1/")) storage.push(r.url());
+    if (r.url().includes("/storage/v1/") && r.method() !== "GET") storage.push(r.url());
   };
   page.on("request", record);
   const url = page.url();
