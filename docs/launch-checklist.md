@@ -29,6 +29,14 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 - [ ] Sending domain verified on cannalogic.in (needs DNS records at GoDaddy)
 
+## WhatsApp codes (client's n8n)
+
+- [ ] `WHATSAPP_OTP_WEBHOOK_URL` set in Vercel to `https://n8n-642200590.kloudbeansite.com/webhook/sent-otp` (the client's workflow; it sends `{phone, otp}` on WhatsApp from their Meta-verified number, `phone` as `+91XXXXXXXXXX`)
+- [ ] `PHONE_CODE_SECRET` set in Vercel to a long random value (`openssl rand -hex 32`); codes are stored only as an HMAC with it
+- [ ] Ask the client to turn on Header Auth on the n8n Webhook node (name `Authorization`, value `Bearer <secret>`), then set the same secret as `WHATSAPP_OTP_WEBHOOK_SECRET` in Vercel. Until then anyone who finds the URL can send messages from their number
+- [ ] Optional: ask the client to make the webhook answer after the WhatsApp step ("When Last Node Finishes") with an error status on failure. Today it answers `Workflow was started` at once, so the app can't tell when WhatsApp fails to deliver
+- [ ] Sign up once on production with a real number and check the WhatsApp message arrives
+
 ## Cloudinary
 
 - [ ] Client account's cloud name, API key and API secret set in Vercel (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)
@@ -51,7 +59,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Project region `bom1`
 - [ ] `NEXT_PUBLIC_*` variables are baked into the build, so changing one in Vercel needs a redeploy (a new build), not just a restart
 - [ ] Every variable from `.env.example` set for Production (`RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID` must be the same live key; `NEXT_PUBLIC_SITE_URL=https://learn.cannalogic.in`)
-- [ ] Services can be connected one at a time, Supabase first: each variable is checked only when it is used. Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) is enough for sign-in, Discover and the admin pages; Cloudinary (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) is needed for video upload and lesson playback; the sign-in guide video is an optional public URL (`NEXT_PUBLIC_GUIDE_VIDEO_URL`); Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) is needed for checkout and the payment webhook
+- [ ] Services can be connected one at a time, Supabase first: each variable is checked only when it is used. Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) is enough for sign-in, Discover and the admin pages; Cloudinary (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) is needed for video upload and lesson playback; the sign-in guide video is an optional public URL (`NEXT_PUBLIC_GUIDE_VIDEO_URL`); Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) is needed for checkout and the payment webhook; WhatsApp (`WHATSAPP_OTP_WEBHOOK_URL`, `PHONE_CODE_SECRET`) is needed for sign-up and for password reset by mobile
 - [ ] `RAZORPAY_API_BASE` and `CLOUDINARY_API_BASE` are **not** set in production (test-only overrides for local mock servers)
 - [ ] Node.js 22 (supabase-js needs 22+). `package.json` has `engines.node "22.x"`, which Vercel follows; confirm the project setting (Settings, Build and Deployment, Node.js Version) shows 22.x. Locally, `mise.toml` pins Node 22.22.2
 - [ ] Domain `learn.cannalogic.in` added, with a CNAME at GoDaddy
@@ -78,4 +86,4 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 ## Later
 
-- [ ] SMS via DLT/MSG91 is deferred (mobile verification will be added later); phone provider stays off until then
+- [ ] Mobile numbers are verified with WhatsApp codes through the client's n8n (not Supabase SMS), so the Supabase phone provider stays off and no DLT registration is needed

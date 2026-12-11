@@ -211,7 +211,9 @@ function SignUpPanel() {
       const result = await startSignup({ phone, email, captchaToken: captcha.token });
       captcha.reset();
       if (!result.ok) return setError(result.error);
-      router.push(`/auth/verify?email=${encodeURIComponent(email.trim().toLowerCase())}`);
+      const params = new URLSearchParams({ email: email.trim().toLowerCase() });
+      if (!result.whatsappSent) params.set("wa", "failed");
+      router.push(`/auth/verify?${params}`);
     });
   }
 
@@ -252,7 +254,7 @@ function SignUpPanel() {
           className={inputClass}
         />
         <p className="font-body text-body-sm text-on-surface-variant">
-          We&apos;ll send a 6-digit verification code to your email.
+          We&apos;ll send a code to your email and a code on WhatsApp to your mobile.
         </p>
       </div>
 

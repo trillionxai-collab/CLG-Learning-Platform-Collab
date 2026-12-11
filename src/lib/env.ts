@@ -25,6 +25,10 @@ export const env = createEnv(
     RAZORPAY_KEY_SECRET: () => process.env.RAZORPAY_KEY_SECRET,
     RAZORPAY_WEBHOOK_SECRET: () => process.env.RAZORPAY_WEBHOOK_SECRET,
     RAZORPAY_API_BASE: () => process.env.RAZORPAY_API_BASE,
+    // WhatsApp codes (the client's n8n webhook)
+    WHATSAPP_OTP_WEBHOOK_URL: () => process.env.WHATSAPP_OTP_WEBHOOK_URL,
+    WHATSAPP_OTP_WEBHOOK_SECRET: () => process.env.WHATSAPP_OTP_WEBHOOK_SECRET,
+    PHONE_CODE_SECRET: () => process.env.PHONE_CODE_SECRET,
   },
   [
     ...publicOptional,
@@ -33,5 +37,7 @@ export const env = createEnv(
     "RAZORPAY_API_BASE",
     // When empty, signed video URLs carry no expiring token.
     "CLOUDINARY_AUTH_TOKEN_KEY",
+    // When empty the webhook is called without an Authorization header.
+    "WHATSAPP_OTP_WEBHOOK_SECRET",
   ],
 );

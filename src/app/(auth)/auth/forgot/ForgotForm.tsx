@@ -18,17 +18,22 @@ import {
   useResendTimer,
 } from "@/components/auth/ui";
 
-type Step = "email" | "code" | "password";
+type Step = "account" | "code" | "password";
+
+/** Sign-in uses the same rule: anything with an @ is an email, the rest a mobile. */
+const isEmail = (identifier: string) => identifier.includes("@");
 
 export function ForgotForm() {
-  const [step, setStep] = useState<Step>("email");
-  const [email, setEmail] = useState("");
+  const [step, setStep] = useState<Step>("account");
+  const [identifier, setIdentifier] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const timer = useResendTimer();
+  // A mobile gets a WhatsApp code, which can be resent after 60 s.
+  const byEmail = isEmail(identifier);
+  const timer = useResendTimer(byEmail ? 30 : 60);
   const captcha = useCaptcha();
 
   function run(action: () => Promise<{ ok: true } | { ok: false; error: string }>, next?: Step) {
@@ -43,7 +48,7 @@ export function ForgotForm() {
   function sendCode(event?: FormEvent) {
     event?.preventDefault();
     run(async () => {
-      const result = await startPasswordReset({ email, captchaToken: captcha.token });
+      const result = await startPasswordReset({ identifier, captchaToken: captcha.token });
       captcha.reset();
       if (result.ok) timer.restart();
       return result;
@@ -52,7 +57,7 @@ export function ForgotForm() {
 
   function verifyCode(event: FormEvent) {
     event.preventDefault();
-    run(() => verifyResetOtp({ email, token: code }), "password");
+    run(() => verifyResetOtp({ identifier, token: code }), "password");
   }
 
   function resetPassword(event: FormEvent) {
@@ -69,23 +74,23 @@ export function ForgotForm() {
         <AuthHeader
           icon="lock_reset"
           title="Reset password"
-          subtitle="Verify your registered email with a code to set a new password."
+          subtitle="Get a code on your registered email or on WhatsApp to set a new password."
         />
 
-        {step === "email" && (
+        {step === "account" && (
           <form onSubmit={sendCode} className="flex flex-col gap-gutter-md">
             <div className="flex flex-col gap-gutter-xs">
-              <label htmlFor="fp-email" className={labelClass}>
-                Registered Email
+              <label htmlFor="fp-account" className={labelClass}>
+                Registered Email or Mobile Number
               </label>
               <input
-                id="fp-email"
-                type="email"
-                autoComplete="email"
+                id="fp-account"
+                type="text"
+                autoComplete="username"
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="you@example.com or 98765 43210"
                 className={inputClass}
               />
             </div>
@@ -101,14 +106,14 @@ export function ForgotForm() {
           <form onSubmit={verifyCode} className="flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between rounded-md bg-surface-container-low p-gutter-sm">
               <span className="truncate font-body text-body-sm text-on-surface-variant">
-                Code sent to {email}
+                {byEmail ? `Code sent to ${identifier}` : `Code sent on WhatsApp to ${identifier}`}
               </span>
               <button
                 type="button"
                 onClick={() => {
                   setCode("");
                   setError(null);
-                  setStep("email");
+                  setStep("account");
                 }}
                 className="shrink-0 font-label text-label-md text-primary"
               >
@@ -117,18 +122,18 @@ export function ForgotForm() {
             </div>
             <div className="flex flex-col gap-gutter-xs">
               <label htmlFor="fp-otp" className={labelClass}>
-                Enter 6-digit code
+                Enter {byEmail ? 6 : 4}-digit code
               </label>
               <input
                 id="fp-otp"
                 type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={6}
+                maxLength={byEmail ? 6 : 4}
                 required
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                placeholder="• • • • • •"
+                placeholder={byEmail ? "• • • • • •" : "• • • •"}
                 className={codeInputClass}
               />
               <div className="flex items-center justify-between pt-gutter-xs">

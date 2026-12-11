@@ -222,6 +222,39 @@ export type Database = {
           },
         ]
       }
+      phone_codes: {
+        Row: {
+          code_hash: string
+          expires_at: string
+          failed_attempts: number
+          phone: string
+          sends: number
+          sent_at: string
+          verified_at: string | null
+          window_start: string
+        }
+        Insert: {
+          code_hash: string
+          expires_at: string
+          failed_attempts?: number
+          phone: string
+          sends?: number
+          sent_at?: string
+          verified_at?: string | null
+          window_start?: string
+        }
+        Update: {
+          code_hash?: string
+          expires_at?: string
+          failed_attempts?: number
+          phone?: string
+          sends?: number
+          sent_at?: string
+          verified_at?: string | null
+          window_start?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_path: string | null
@@ -478,6 +511,10 @@ export type Database = {
           title: string
         }[]
       }
+      check_phone_code: {
+        Args: { p_code_hash: string; p_phone: string }
+        Returns: string
+      }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       format_code: { Args: { n: number; prefix: string }; Returns: string }
       has_platform_access: { Args: never; Returns: boolean }
@@ -497,6 +534,10 @@ export type Database = {
       set_lesson_free_preview: {
         Args: { p_enabled: boolean; p_lesson_id: string }
         Returns: undefined
+      }
+      store_phone_code: {
+        Args: { p_code_hash: string; p_phone: string }
+        Returns: string
       }
     }
     Enums: {
