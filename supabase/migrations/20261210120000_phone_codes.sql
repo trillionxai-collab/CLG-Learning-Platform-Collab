@@ -67,7 +67,9 @@ $$;
 
 -- Checks a code. Returns 'ok' (marks the phone verified; the code is used
 -- up), 'wrong', 'expired' (no code, used, or past 5 minutes) or 'locked'
--- (10 wrong tries today, including this one).
+-- (10 wrong tries today, including this one). A code sent near the end of a
+-- window can outlive it; its tries then start the next window's count, so
+-- they are never unchecked.
 create function public.check_phone_code(p_phone text, p_code_hash text)
 returns text
 language plpgsql
@@ -80,7 +82,13 @@ begin
   if not found then
     return 'expired';
   end if;
-  if r.failed_attempts >= 10 and r.window_start >= now() - interval '24 hours' then
+  if r.window_start < now() - interval '24 hours' then
+    update public.phone_codes
+    set sends = 0, failed_attempts = 0, window_start = now()
+    where phone = p_phone;
+    r.failed_attempts := 0;
+  end if;
+  if r.failed_attempts >= 10 then
     return 'locked';
   end if;
   if r.verified_at is not null or r.expires_at < now() then

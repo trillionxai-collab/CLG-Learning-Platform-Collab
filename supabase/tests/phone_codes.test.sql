@@ -4,7 +4,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(28);
+select plan(32);
 
 -- ---------------------------------------------------------------------------
 -- store_phone_code
@@ -79,6 +79,22 @@ select is(public.check_phone_code('+919800000004', 'wrong'), 'locked', 'the 10th
 select is(public.check_phone_code('+919800000004', 'right'), 'locked', 'a locked phone refuses even the right code');
 update public.phone_codes set sent_at = now() - interval '61 seconds' where phone = '+919800000004';
 select is(public.store_phone_code('+919800000004', 'new'), 'limit', 'a locked phone gets no new codes');
+
+-- A code that is still valid when the 24-hour window ends: wrong tries start
+-- a new count instead of going unchecked.
+do $$ begin perform public.store_phone_code('+919800000009', 'right'); end $$;
+update public.phone_codes set failed_attempts = 10, window_start = now() - interval '25 hours'
+ where phone = '+919800000009';
+select is(public.check_phone_code('+919800000009', 'wrong'), 'wrong', 'after the window a wrong code starts a new count');
+select is(
+  (select row(failed_attempts, window_start > now() - interval '1 minute')::text
+     from public.phone_codes where phone = '+919800000009'),
+  row(1, true)::text,
+  'the new window counts from this try'
+);
+update public.phone_codes set failed_attempts = 9 where phone = '+919800000009';
+select is(public.check_phone_code('+919800000009', 'wrong'), 'locked', 'the new window locks at 10 again');
+select is(public.check_phone_code('+919800000009', 'right'), 'locked', 'and stays locked');
 
 -- ---------------------------------------------------------------------------
 -- Access: service role only
