@@ -158,17 +158,26 @@ function VideosTab({ videos, q, status }: { videos: VideoRow[]; q: string; statu
   );
 }
 
+/**
+ * Like YouTube Studio: the whole row opens the course page. The title link
+ * stretches over the row (`after:inset-0`); the Publish switch sits above it.
+ */
 function CoursesTab({ courses }: { courses: Awaited<ReturnType<typeof getContentLibrary>>["courses"] }) {
   if (courses.length === 0) return <Empty>No courses yet. Use New Course to create the first one.</Empty>;
   return (
-    <Table label="Courses" head={["Course", "Access", "Optional Free Preview Video", "Status", "Publish", ""]}>
+    <Table label="Courses" head={["Course", "Access", "Optional Free Preview Video", "Status", "Publish"]}>
       {courses.map((c) => (
-        <tr key={c.id}>
+        <tr key={c.id} className="relative cursor-pointer hover:bg-surface-container-low">
           <td className={td}>
             <div className="flex items-center gap-gutter-sm">
               <Thumbnail path={c.thumbnailPath} alt="" className="w-20 shrink-0 rounded-sm" />
               <div className="min-w-0">
-                <p className="font-title text-title-sm text-on-surface">{c.title}</p>
+                <Link
+                  href={`/admin/content/courses/${c.id}`}
+                  className="font-title text-title-sm text-on-surface after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary"
+                >
+                  {c.title}
+                </Link>
                 <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
                   {videoLevelsLabel(c.lessonCount)} • {number.format(c.enrolled)} enrolled
                 </p>
@@ -181,12 +190,9 @@ function CoursesTab({ courses }: { courses: Awaited<ReturnType<typeof getContent
             <StatusBadge status={c.status} />
           </td>
           <td className={td}>
-            <PublishToggle kind="course" id={c.id} title={c.title} status={c.status} />
-          </td>
-          <td className={td}>
-            <Link href={`/admin/content/courses/${c.id}`} className="font-label text-label-lg text-primary hover:underline">
-              Manage Videos
-            </Link>
+            <div className="relative z-10 w-fit">
+              <PublishToggle kind="course" id={c.id} title={c.title} status={c.status} />
+            </div>
           </td>
         </tr>
       ))}

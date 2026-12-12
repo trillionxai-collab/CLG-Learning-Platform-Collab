@@ -205,6 +205,27 @@ test("a course starts as a draft the learner cannot see, and publishing shows it
   await expect(learnerPage.getByText(COURSE).first()).toBeVisible();
 });
 
+test("clicking a course row opens its page; the Publish switch does not", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/admin/content?tab=courses");
+  await expect(page.getByRole("link", { name: "Manage Videos" })).toHaveCount(0);
+
+  // The switch changes the status and stays on the library.
+  const toggle = courseRow(page, COURSE).getByRole("switch", { name: `Publish ${COURSE}` });
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(page).toHaveURL(/\/admin\/content\?tab=courses$/);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+
+  // Anywhere else on the row opens the course page: click the "Access" cell
+  // where a mouse would (the row-wide link lies over it).
+  const box = await courseRow(page, COURSE).getByText("Platform Pass").boundingBox();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(page).toHaveURL(new RegExp(`/admin/content/courses/${courseId}$`));
+  await expect(page.getByRole("heading", { name: "Manage Course Videos" })).toBeVisible();
+});
+
 test("a second course with the same title gets a unique slug", async ({ page }) => {
   await signIn(page, ADMIN);
   await page.goto("/admin/content?tab=courses");
@@ -252,8 +273,9 @@ test("upload video page matches AD2b", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Upload Video & Resource" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save as Unpublished" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Publish Video" })).toBeInViewport();
-  await expect(page.getByLabel("Topic / Course")).toHaveValue(COURSE);
-  await expect(page.getByLabel("Topic / Course")).toHaveAttribute("readonly", "");
+  // Topic / Course is a dropdown of courses, set to this page's course.
+  await expect(page.getByRole("combobox", { name: "Topic / Course" })).toHaveValue(courseId);
+  await expect(page.getByLabel("Topic / Course").locator("option:checked")).toHaveText(COURSE);
   await expect(page.getByText("Drop a video or click to browse")).toBeVisible();
   const resources = page.getByRole("region", { name: "Lesson Resources (PDFs & Guides)" });
   await expect(resources).toContainText("Upload the video first to attach resources.");
@@ -268,6 +290,38 @@ test("upload video page matches AD2b", async ({ page }) => {
   await expect(attach).toHaveAttribute("href", `/admin/content/resources/new?courseId=${courseId}&lessonId=${lesson.id}`);
   await expect(attach).toHaveAttribute("target", "_blank");
   await db().from("lessons").delete().eq("id", lesson.id);
+});
+
+test("the course can be switched on the upload page until the upload starts", async ({ page }) => {
+  const other = `${COURSE} Other`;
+  const { data: course, error } = await db()
+    .from("courses")
+    .insert({ slug: `test-course-other-${randomUUID().slice(0, 8)}`, title: other, topic: "Test Topic", status: "draft" })
+    .select("id")
+    .single();
+  if (error) throw error;
+
+  await signIn(page, ADMIN);
+  await fakeBunnyTus(page);
+  await page.goto(`/admin/content/courses/${courseId}/lessons/new`);
+  const select = page.getByLabel("Topic / Course");
+  await select.selectOption({ label: other });
+  await uploadVideo(page, "Switched Course");
+  await expect(select).toBeDisabled();
+
+  const { data: lesson } = await db()
+    .from("lessons")
+    .select("id, course_id, bunny_video_id")
+    .eq("title", "Switched Course")
+    .single();
+  expect(lesson?.course_id).toBe(course.id);
+  const attach = page.getByRole("link", { name: "Attach Resource" });
+  await expect(attach).toHaveAttribute("href", `/admin/content/resources/new?courseId=${course.id}&lessonId=${lesson!.id}`);
+
+  await page.getByRole("button", { name: "Save as Unpublished" }).click();
+  await expect(page).toHaveURL(`/admin/content/courses/${course.id}`);
+  await expect(page.getByRole("listitem").filter({ hasText: "Switched Course" })).toBeVisible();
+  await db().from("courses").delete().eq("id", course.id);
 });
 
 test("publishing waits for Bunny to finish encoding, then shows the duration", async ({ page }) => {

@@ -21,7 +21,7 @@ import { startBunnyUpload } from "@/lib/bunny-tus";
 import { saveWithImage } from "@/lib/thumbnail-upload";
 
 type Phase = "idle" | "uploading" | "interrupted" | "done";
-type NewVideoFields = { title: string; description: string; freePreview: boolean };
+type NewVideoFields = { title: string; description: string; freePreview: boolean; courseId?: string };
 
 const TYPE_ICON: Record<string, string> = {
   pdf: "picture_as_pdf",
@@ -65,10 +65,18 @@ function VideoPreview({ file, onDuration }: { file: File; onDuration: (seconds: 
  * straight to Bunny with tus; the server never sees the bytes. A dropped
  * connection is retried automatically and, if it stays down, "Resume upload"
  * (or the browser coming back online) continues the same upload from where
- * Bunny stopped.
+ * Bunny stopped. The course can be switched until the upload starts, since
+ * that is when the lesson is created in it.
  */
-export function VideoUploader({ courseId, courseTitle }: { courseId: string; courseTitle: string }) {
+export function VideoUploader({
+  courseId: pageCourseId,
+  courses,
+}: {
+  courseId: string;
+  courses: { id: string; title: string }[];
+}) {
   const router = useRouter();
+  const [courseId, setCourseId] = useState(pageCourseId);
   const upload = useRef<Upload | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -86,15 +94,18 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
   // Before the upload starts, the typed fields are kept across a refresh.
   // Once it starts the lesson exists, so the draft is dropped (a restored one
   // would create a second lesson) and leaving the page asks first instead.
-  const fields: NewVideoFields = { title, description, freePreview };
+  const fields: NewVideoFields = { title, description, freePreview, courseId };
   const draft = useDraft<NewVideoFields>({
     form: "lesson-new",
-    id: courseId,
+    id: pageCourseId,
     baseUpdatedAt: null,
     fields,
     image,
-    dirty: phase === "idle" && (image !== null || title !== "" || description !== "" || freePreview),
+    dirty:
+      phase === "idle" &&
+      (image !== null || title !== "" || description !== "" || freePreview || courseId !== pageCourseId),
     onRestore: ({ fields: f, image: i }) => {
+      if (f.courseId && courses.some((c) => c.id === f.courseId)) setCourseId(f.courseId);
       setTitle(f.title);
       setDescription(f.description);
       setFreePreview(f.freePreview);
@@ -204,7 +215,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
   return (
     <UploadPageLayout
       title="Upload Video & Resource"
-      backHref={`/admin/content/courses/${courseId}`}
+      backHref={`/admin/content/courses/${pageCourseId}`}
       backLabel="Back to course videos"
       actions={
         <>
@@ -266,6 +277,7 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
             setDescription("");
             setFreePreview(false);
             setImage(null);
+            setCourseId(pageCourseId);
           }}
         />
       )}
@@ -298,7 +310,19 @@ export function VideoUploader({ courseId, courseTitle }: { courseId: string; cou
       </Field>
 
       <Field label="Topic / Course" htmlFor="video-course">
-        <input id="video-course" value={courseTitle} readOnly className={`${fieldClass} bg-surface-container-low text-on-surface-variant`} />
+        <select
+          id="video-course"
+          value={courseId}
+          disabled={phase !== "idle"}
+          onChange={(event) => setCourseId(event.target.value)}
+          className={fieldClass}
+        >
+          {courses.map((course) => (
+            <option key={course.id} value={course.id}>
+              {course.title}
+            </option>
+          ))}
+        </select>
       </Field>
 
       <ImagePicker label="Thumbnail" current={null} pending={image} onChange={setImage} />
