@@ -38,7 +38,6 @@ type ResourceFields = {
   description: string;
   courseId: string;
   lessonId: string;
-  status: "draft" | "published";
   allowDownload: boolean;
   file: UploadedFile | null;
 };
@@ -52,7 +51,8 @@ const smallPrimary =
  *
  * With `resource` the form edits it instead: the current file is kept unless
  * a new one is uploaded (the old object is deleted on save), and so is the
- * cover. Editing has a Visibility Status picker, one Save button and Delete.
+ * cover. Editing keeps the status (the library row has the Publish switch)
+ * and offers Save & Publish while the resource is Unpublished, plus Delete.
  * Laid out as Stitch AD2c: form on the left, the file card on the right.
  */
 export function ResourceForm({
@@ -79,7 +79,6 @@ export function ResourceForm({
     description: resource?.description ?? "",
     courseId: resource?.courseId ?? initialCourseId,
     lessonId: resource?.lessonId ?? initialLessonId,
-    status: resource?.status ?? "draft",
     allowDownload: resource?.allowDownload ?? true,
     file: current,
   };
@@ -88,7 +87,6 @@ export function ResourceForm({
   const [description, setDescription] = useState(server.description);
   const [courseId, setCourseId] = useState(server.courseId);
   const [lessonId, setLessonId] = useState(server.lessonId);
-  const [status, setStatus] = useState(server.status);
   const [file, setFile] = useState(server.file);
   const [cover, setCover] = useState<PendingImage | null>(null);
   const [allowDownload, setAllowDownload] = useState(server.allowDownload);
@@ -96,7 +94,8 @@ export function ResourceForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const fields: ResourceFields = { title, type, description, courseId, lessonId, status, allowDownload, file };
+  const fields: ResourceFields = { title, type, description, courseId, lessonId, allowDownload, file };
+  const canPublish = resource?.status !== "published";
   const dirty = cover !== null || JSON.stringify(fields) !== JSON.stringify(server);
   const draft = useDraft<ResourceFields>({
     form: "resource",
@@ -116,7 +115,6 @@ export function ResourceForm({
     setDescription(f.description);
     setCourseId(f.courseId);
     setLessonId(f.lessonId);
-    setStatus(f.status);
     setAllowDownload(f.allowDownload);
     setFile(f.file);
     setCover(image);
@@ -126,7 +124,8 @@ export function ResourceForm({
   const canSave = !!file && busy === 0 && !saving && title.trim().length > 0 && courseId !== "";
   const trackBusy = (isBusy: boolean) => setBusy((n) => Math.max(0, n + (isBusy ? 1 : -1)));
 
-  async function save(newStatus: "draft" | "published") {
+  /** `newStatus` left out keeps the resource's status (only when editing). */
+  async function save(newStatus?: "draft" | "published") {
     if (!file) return;
     setError("");
     setSaving(true);
@@ -139,7 +138,7 @@ export function ResourceForm({
           description,
           courseId,
           lessonId: lessonId || null,
-          status: newStatus,
+          ...(newStatus ? { status: newStatus } : {}),
           filePath: file.path,
           fileName: file.fileName,
           sizeBytes: file.sizeBytes,
@@ -181,9 +180,19 @@ export function ResourceForm({
         resource ? (
           <>
             {deleteButton}
-            <button type="button" disabled={!canSave} onClick={() => void save(status)} className={primaryButton}>
+            <button
+              type="button"
+              disabled={!canSave}
+              onClick={() => void save()}
+              className={canPublish ? secondaryButton : primaryButton}
+            >
               Save Changes
             </button>
+            {canPublish && (
+              <button type="button" disabled={!canSave} onClick={() => void save("published")} className={primaryButton}>
+                Save &amp; Publish
+              </button>
+            )}
           </>
         ) : (
           <>
@@ -200,7 +209,7 @@ export function ResourceForm({
         <button
           type="button"
           disabled={!canSave}
-          onClick={() => void save(resource ? status : "published")}
+          onClick={() => void save(resource ? undefined : "published")}
           className={smallPrimary}
         >
           {resource ? "Save" : "Publish"}
@@ -209,9 +218,19 @@ export function ResourceForm({
       footer={
         resource ? (
           <>
-            <button type="button" disabled={!canSave} onClick={() => void save(status)} className={primaryButton}>
+            <button
+              type="button"
+              disabled={!canSave}
+              onClick={() => void save()}
+              className={canPublish ? secondaryButton : primaryButton}
+            >
               Save Changes
             </button>
+            {canPublish && (
+              <button type="button" disabled={!canSave} onClick={() => void save("published")} className={primaryButton}>
+                Save &amp; Publish
+              </button>
+            )}
             {deleteButton}
           </>
         ) : (
@@ -302,19 +321,6 @@ export function ResourceForm({
           </select>
         </Field>
 
-        {resource && (
-          <Field label="Visibility Status" htmlFor="resource-status">
-            <select
-              id="resource-status"
-              value={status}
-              onChange={(event) => setStatus(event.target.value as typeof status)}
-              className={fieldClass}
-            >
-              <option value="draft">Unpublished</option>
-              <option value="published">Published</option>
-            </select>
-          </Field>
-        )}
       </div>
 
       {lessons.length > 0 && (

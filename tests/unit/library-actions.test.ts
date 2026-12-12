@@ -286,21 +286,6 @@ describe("verifyEmailChange", () => {
   });
 });
 
-describe("setLessonReminders", () => {
-  it("writes the boolean for the session's user", async () => {
-    const { setLessonReminders } = await import("@/app/(learner)/actions");
-    expect(await setLessonReminders(false)).toEqual({ ok: true });
-    expect(updates()[0].args).toEqual([{ lesson_reminders: false }]);
-    expect(calls).toContainEqual({ table: "profiles", op: "eq", args: ["id", USER] });
-  });
-
-  it("rejects a non-boolean", async () => {
-    const { setLessonReminders } = await import("@/app/(learner)/actions");
-    expect((await setLessonReminders("yes" as unknown as boolean)).ok).toBe(false);
-    expect(updates()).toHaveLength(0);
-  });
-});
-
 describe("startPhoneChange", () => {
   beforeEach(() => {
     auth.getClaims.mockResolvedValue({ data: { claims: { sub: USER, email: "me@test.local" } } });

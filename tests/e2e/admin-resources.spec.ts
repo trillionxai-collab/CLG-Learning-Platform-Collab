@@ -170,7 +170,9 @@ test("the Resources tab links each row to its edit page", async () => {
   await expect(page.getByLabel("Resource Title")).toHaveValue(TITLE);
   await expect(page.getByLabel("Description")).toHaveValue("First version");
   await expect(page.getByLabel("Assign to Topic / Course")).toHaveValue(courseId);
-  await expect(page.getByLabel("Status")).toHaveValue("published");
+  // No status picker: the status stays as it is, and a published resource has no Save & Publish.
+  await expect(page.getByLabel("Status")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save & Publish" })).toHaveCount(0);
   await expect(fileCard(page)).toContainText("original.pdf");
   await expect(fileCard(page)).toContainText("PDF • 17 B");
 });
@@ -495,16 +497,23 @@ test("an image over 20 MB is refused before any upload", async () => {
   await expect(page.getByRole("dialog", { name: "Crop image" })).toHaveCount(0);
 });
 
-test("unpublishing hides the resource from learners", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
-  await page.getByLabel("Status").selectOption("draft");
-  await page.getByRole("button", { name: "Save Changes" }).click();
-  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+test("unpublishing from the Resources tab hides the resource from learners; Save Changes keeps it hidden", async () => {
+  await page.goto("/admin/content?tab=resources");
+  const toggle = page.getByRole("switch", { name: `Publish ${NEW_TITLE}` });
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
   expect((await resourceRow()).status).toBe("draft");
 
   const list = await openLearnerResources();
   await expect(list).toHaveCount(0);
   await expect(learnerPage.getByText(NEW_TITLE)).toHaveCount(0);
+
+  // An unpublished resource offers Save & Publish; Save Changes leaves it unpublished.
+  await page.goto(`/admin/content/resources/${resourceId}`);
+  await expect(page.getByRole("button", { name: "Save & Publish" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Save Changes" }).first().click();
+  await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
+  expect((await resourceRow()).status).toBe("draft");
 });
 
 test("deleting asks first, then removes the row, the file and the cover", async () => {

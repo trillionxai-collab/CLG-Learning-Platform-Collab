@@ -12,11 +12,14 @@ export function Modal({
   open,
   title,
   onClose,
+  wide = false,
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  /** A wider dialog, for a video player. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -51,7 +54,7 @@ export function Modal({
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="m-auto w-full max-w-md rounded-md border border-outline-variant bg-surface p-0 text-on-surface shadow-lg backdrop:bg-on-surface/50"
+      className={`m-auto w-full ${wide ? "max-w-4xl" : "max-w-md"} rounded-md border border-outline-variant bg-surface p-0 text-on-surface shadow-lg backdrop:bg-on-surface/50`}
     >
       {open && (
         <div className="flex flex-col gap-gutter-md p-gutter-lg">

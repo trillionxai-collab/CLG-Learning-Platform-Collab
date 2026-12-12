@@ -1,6 +1,20 @@
 import { createClient } from "@supabase/supabase-js";
 
 /**
+ * Tests create and delete users, purchases and courses with the service role,
+ * so they must never reach a hosted project. Throws unless the URL is the
+ * local stack (localhost / 127.0.0.1).
+ */
+export function assertLocalSupabase(url: string | undefined): void {
+  const host = url ? new URL(url).hostname : "";
+  if (host !== "127.0.0.1" && host !== "localhost") {
+    throw new Error(
+      `Tests only run against the local Supabase stack, but NEXT_PUBLIC_SUPABASE_URL is ${url ?? "unset"}. Point .env.local at http://127.0.0.1:54321.`,
+    );
+  }
+}
+
+/**
  * Service-role client for e2e setup, checks and cleanup. Reads the local
  * Supabase URL and key from .env.local (loaded by playwright.config.ts).
  */
@@ -8,6 +22,7 @@ export function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local");
+  assertLocalSupabase(url);
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

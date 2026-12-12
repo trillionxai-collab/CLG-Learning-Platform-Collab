@@ -5,6 +5,8 @@ import { PublishToggle } from "@/components/admin/PublishToggle";
 import { newResourceDraftId } from "@/lib/drafts";
 import { ResourceTable } from "@/components/admin/ResourceTable";
 import { UploadVideoButton } from "@/components/admin/UploadVideoButton";
+import { VideoPreviewButton } from "@/components/admin/VideoPreviewButton";
+import { VideoStateNote } from "@/components/admin/VideoStateNote";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { ChipLink } from "@/components/ui/Chip";
@@ -12,7 +14,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getContentLibrary, type ResourceRow, type VideoRow } from "@/lib/admin-content";
-import { freePreviewLabel, videoLevelsLabel } from "@/lib/content-utils";
+import { freePreviewLabel, videoLength, videoLevelsLabel } from "@/lib/content-utils";
 import { formatClock, formatDate } from "@/lib/format";
 
 const number = new Intl.NumberFormat("en-IN");
@@ -109,42 +111,47 @@ function VideosTab({ videos, q, status }: { videos: VideoRow[]; q: string; statu
         <Empty>{videos.length === 0 ? "No videos yet. Create a course, then upload the first video." : "No videos match."}</Empty>
       ) : (
         <Table label="Videos" head={["Video", "Topic / Course", "Status", "Views", "Updated", "Publish", ""]}>
-          {visible.map((v) => (
-            <tr key={v.id}>
-              <td className={td}>
-                <div className="flex items-center gap-gutter-sm">
-                  <span className="shrink-0 rounded-sm bg-on-surface px-1.5 py-0.5 font-mono text-mono-sm tabular-nums text-surface">
-                    {v.durationSeconds > 0 ? formatClock(v.durationSeconds) : "--:--"}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-title text-title-sm text-on-surface">{v.title}</p>
-                    <p className="font-body text-body-sm text-on-surface-variant">{v.attachments}</p>
+          {visible.map((v) => {
+            const length = videoLength(v.durationSeconds, v.video);
+            return (
+              <tr key={v.id}>
+                <td className={td}>
+                  <div className="flex items-center gap-gutter-sm">
+                    <VideoPreviewButton lessonId={v.id} title={v.title} ready={length !== null} variant="icon" />
+                    <span className="w-12 shrink-0 rounded-sm bg-on-surface px-1.5 py-0.5 text-center font-mono text-mono-sm tabular-nums text-surface">
+                      {length !== null ? formatClock(length) : "--:--"}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-title text-title-sm text-on-surface">{v.title}</p>
+                      <p className="font-body text-body-sm text-on-surface-variant">{v.attachments}</p>
+                      <VideoStateNote durationSeconds={v.durationSeconds} video={v.video} />
+                    </div>
                   </div>
-                </div>
-              </td>
-              <td className={td}>
-                <p className="font-body text-body-md text-on-surface">{v.courseTitle}</p>
-                <p className="font-body text-body-sm text-on-surface-variant">{v.topic}</p>
-              </td>
-              <td className={td}>
-                <StatusBadge status={v.status} />
-              </td>
-              <td className={`${td} font-body text-body-md tabular-nums`}>{number.format(v.views)}</td>
-              <td className={`${td} font-body text-body-md tabular-nums`}>{formatDate(v.updatedAt)}</td>
-              <td className={td}>
-                <PublishToggle kind="lesson" id={v.id} title={v.title} status={v.status} />
-              </td>
-              <td className={td}>
-                <Link
-                  href={`/admin/content/courses/${v.courseId}?edit=${v.id}`}
-                  aria-label={`Edit ${v.title}`}
-                  className="inline-flex rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
-                >
-                  <Icon name="edit" className="text-title-md" />
-                </Link>
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td className={td}>
+                  <p className="font-body text-body-md text-on-surface">{v.courseTitle}</p>
+                  <p className="font-body text-body-sm text-on-surface-variant">{v.topic}</p>
+                </td>
+                <td className={td}>
+                  <StatusBadge status={v.status} />
+                </td>
+                <td className={`${td} font-body text-body-md tabular-nums`}>{number.format(v.views)}</td>
+                <td className={`${td} font-body text-body-md tabular-nums`}>{formatDate(v.updatedAt)}</td>
+                <td className={td}>
+                  <PublishToggle kind="lesson" id={v.id} title={v.title} status={v.status} />
+                </td>
+                <td className={td}>
+                  <Link
+                    href={`/admin/content/courses/${v.courseId}?edit=${v.id}`}
+                    aria-label={`Edit ${v.title}`}
+                    className="inline-flex rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
+                  >
+                    <Icon name="edit" className="text-title-md" />
+                  </Link>
+                </td>
+              </tr>
+            );
+          })}
         </Table>
       )}
     </div>

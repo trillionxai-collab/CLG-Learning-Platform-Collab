@@ -36,7 +36,7 @@ export type Database = {
     Tables: {
       certificates: {
         Row: {
-          course_id: string
+          course_id: string | null
           course_title: string
           credential_id: string
           duration_seconds: number
@@ -47,7 +47,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          course_id: string
+          course_id?: string | null
           course_title: string
           credential_id: string
           duration_seconds: number
@@ -58,7 +58,7 @@ export type Database = {
           user_id: string
         }
         Update: {
-          course_id?: string
+          course_id?: string | null
           course_title?: string
           credential_id?: string
           duration_seconds?: number

@@ -313,17 +313,6 @@ test.describe("profile", () => {
     await expect(page).not.toHaveURL(/\/auth/);
   });
 
-  test("the reminder toggle persists after reload", async ({ page }) => {
-    await learner(page);
-    await page.goto("/profile");
-    const toggle = page.getByRole("switch", { name: "Lesson Reminders" });
-    await expect(toggle).toBeChecked();
-    await toggle.click();
-    await expect(toggle).not.toBeChecked();
-    await page.reload();
-    await expect(page.getByRole("switch", { name: "Lesson Reminders" })).not.toBeChecked();
-  });
-
   test("stats, purchase history and the receipt", async ({ page }) => {
     const user = await learner(page);
     await seedProgress(user.id, VIJAYA_ID, 2);

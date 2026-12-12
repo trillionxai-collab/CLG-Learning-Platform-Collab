@@ -3,7 +3,6 @@ import Link from "next/link";
 import { signOut } from "@/app/(auth)/actions";
 import { EditProfile } from "@/components/profile/EditProfile";
 import { PurchaseHistory } from "@/components/profile/PurchaseHistory";
-import { RemindersToggle } from "@/components/profile/RemindersToggle";
 import { Icon } from "@/components/ui/Icon";
 import { getViewer } from "@/lib/access";
 import { formatLearned, formatMonthYear } from "@/lib/format";
@@ -124,17 +123,6 @@ export default async function ProfilePage() {
         <div className="flex flex-col gap-gutter-sm">
           <h2 className="font-headline text-headline-sm text-on-surface">Purchase History</h2>
           <PurchaseHistory purchases={profile.purchases} />
-        </div>
-
-        <div className="flex flex-col gap-gutter-sm">
-          <h2 className="font-headline text-headline-sm text-on-surface">Preferences</h2>
-          <div className="flex items-center justify-between gap-gutter-md rounded-md border border-outline-variant p-gutter-md">
-            <div className="flex items-center gap-gutter-sm">
-              <Icon name="notifications_active" className="text-title-md text-on-surface-variant" />
-              <span className="font-title text-title-sm text-on-surface">Lesson Reminders</span>
-            </div>
-            <RemindersToggle initialOn={profile.lessonReminders} />
-          </div>
         </div>
       </section>
     </main>

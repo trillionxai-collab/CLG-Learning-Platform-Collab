@@ -22,7 +22,7 @@ export type CourseFormValues = {
   updatedAt: string;
 };
 
-type Fields = { title: string; description: string; topic: string; status: "draft" | "published" };
+type Fields = { title: string; description: string; topic: string };
 
 function Form({
   course,
@@ -39,18 +39,17 @@ function Form({
     title: course?.title ?? "",
     description: course?.description ?? "",
     topic: course?.topic ?? "",
-    status: course?.status ?? "draft",
   };
   const [title, setTitle] = useState(server.title);
   const [description, setDescription] = useState(server.description);
   const [topic, setTopic] = useState(server.topic);
-  const [status, setStatus] = useState(server.status);
   const [image, setImage] = useState<PendingImage | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  const fields: Fields = { title, description, topic, status };
+  const fields: Fields = { title, description, topic };
+  const canPublish = course?.status !== "published";
   const dirty = image !== null || JSON.stringify(fields) !== JSON.stringify(server);
   const draft = useDraft<Fields>({
     form: "course",
@@ -63,7 +62,6 @@ function Form({
       setTitle(f.title);
       setDescription(f.description);
       setTopic(f.topic);
-      setStatus(f.status);
       setImage(i);
     },
   });
@@ -72,7 +70,6 @@ function Form({
     setTitle(server.title);
     setDescription(server.description);
     setTopic(server.topic);
-    setStatus(server.status);
     setImage(null);
   }
 
@@ -84,12 +81,13 @@ function Form({
     closeGuardRef.current = requestClose;
   });
 
-  async function submit() {
+  /** Saves the details; `publish` also makes the course Published. Otherwise its status stays (a new one starts Unpublished). */
+  async function submit(publish: boolean) {
     setError("");
     setSaving(true);
     try {
       const result = await saveWithImage(image, course?.id ?? "standalone", (thumbnail) =>
-        saveCourse({ id: course?.id, title, description, topic, status, thumbnail }),
+        saveCourse({ id: course?.id, title, description, topic, thumbnail, ...(publish ? { status: "published" } : {}) }),
       );
       if (!result.ok) {
         setError(result.error);
@@ -112,7 +110,7 @@ function Form({
       className="flex flex-col gap-gutter-md"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        void submit(false);
       }}
     >
       {draft.restored && (
@@ -157,17 +155,6 @@ function Form({
         />
       </Field>
       <ImagePicker label="Thumbnail" current={course?.thumbnail ?? null} pending={image} onChange={setImage} />
-      <Field label="Status" htmlFor="course-status">
-        <select
-          id="course-status"
-          value={status}
-          onChange={(event) => setStatus(event.target.value as "draft" | "published")}
-          className={fieldClass}
-        >
-          <option value="draft">Unpublished (Draft)</option>
-          <option value="published">Published</option>
-        </select>
-      </Field>
       {error && (
         <p role="alert" className="font-body text-body-md text-error">
           {error}
@@ -181,13 +168,18 @@ function Form({
           }}
         />
       )}
-      <div className="flex justify-end gap-gutter-sm">
+      <div className="flex flex-wrap justify-end gap-gutter-sm">
         <button type="button" onClick={requestClose} className={secondaryButton}>
           Cancel
         </button>
-        <button type="submit" disabled={saving} className={primaryButton}>
+        <button type="submit" disabled={saving} className={canPublish ? secondaryButton : primaryButton}>
           {saving ? "Saving…" : "Save Course"}
         </button>
+        {canPublish && (
+          <button type="button" disabled={saving} onClick={() => void submit(true)} className={primaryButton}>
+            Save &amp; Publish
+          </button>
+        )}
       </div>
     </form>
   );

@@ -92,3 +92,38 @@ export function freePreviewLabel(preview: { title: string; durationSeconds: numb
 export function videoLevelsLabel(count: number): string {
   return `${count} video ${count === 1 ? "level" : "levels"}`;
 }
+
+/**
+ * Where Bunny is with a lesson's video. Only asked for lessons with no stored
+ * length (a published lesson always has one): `missing` means no file has
+ * reached Bunny, `unknown` that Bunny could not be asked.
+ */
+export type VideoState =
+  | { state: "ready"; length: number }
+  | { state: "processing"; percent: number }
+  | { state: "failed" }
+  | { state: "missing" }
+  | { state: "unknown" };
+
+/** The length to show for an admin video row, or null while there is none. */
+export function videoLength(durationSeconds: number, video: VideoState | null): number | null {
+  if (durationSeconds > 0) return durationSeconds;
+  return video?.state === "ready" ? video.length : null;
+}
+
+/** A note for a video that is not ready yet ("Processing 45%"), or null when it is ready. */
+export function videoStateNote(durationSeconds: number, video: VideoState | null): string | null {
+  if (durationSeconds > 0 || !video) return null;
+  switch (video.state) {
+    case "ready":
+      return null;
+    case "processing":
+      return `Processing ${video.percent}%`;
+    case "failed":
+      return "Processing failed: replace the video";
+    case "missing":
+      return "No video file yet";
+    case "unknown":
+      return "Could not check the video";
+  }
+}

@@ -3,36 +3,39 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteLesson, saveLesson, setFreePreview } from "@/app/admin/actions";
+import { deleteLesson, saveLesson, setFreePreview, setPublished } from "@/app/admin/actions";
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { DiscardConfirm, DraftChip, DraftNotice } from "@/components/admin/DraftNotice";
 import { ImagePicker } from "@/components/admin/ImagePicker";
 import { LessonVideoFile } from "@/components/admin/LessonVideoFile";
+import { PublishToggle } from "@/components/admin/PublishToggle";
+import { VideoPreviewButton } from "@/components/admin/VideoPreviewButton";
+import { VideoStateNote } from "@/components/admin/VideoStateNote";
 import { isStale, useDraft } from "@/components/admin/useDraft";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import type { AdminLesson } from "@/lib/admin-content";
+import { videoLength } from "@/lib/content-utils";
 import { formatClock } from "@/lib/format";
 import type { PendingImage } from "@/lib/image-crop";
 import { saveWithImage } from "@/lib/thumbnail-upload";
 
 const number = new Intl.NumberFormat("en-IN");
 
-type LessonFields = { title: string; description: string; status: "draft" | "published" };
+type LessonFields = { title: string; description: string };
 
 function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; courseId: string; onDone: () => void }) {
   const router = useRouter();
-  const server: LessonFields = { title: lesson.title, description: lesson.description, status: lesson.status };
+  const server: LessonFields = { title: lesson.title, description: lesson.description };
   const [title, setTitle] = useState(server.title);
   const [description, setDescription] = useState(server.description);
-  const [status, setStatus] = useState(server.status);
   const [image, setImage] = useState<PendingImage | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
 
-  const fields: LessonFields = { title, description, status };
+  const fields: LessonFields = { title, description };
   const dirty = image !== null || JSON.stringify(fields) !== JSON.stringify(server);
   const draft = useDraft<LessonFields>({
     form: "lesson",
@@ -44,7 +47,6 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
     onRestore: ({ fields: f, image: i }) => {
       setTitle(f.title);
       setDescription(f.description);
-      setStatus(f.status);
       setImage(i);
     },
   });
@@ -52,22 +54,35 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
   function reset() {
     setTitle(server.title);
     setDescription(server.description);
-    setStatus(server.status);
     setImage(null);
   }
 
-  async function submit() {
+  /**
+   * Saves the details (the status stays as it is: the row's switch owns it).
+   * `publish` then publishes too; if Bunny is not done, the details are still
+   * saved and the editor stays open to say so.
+   */
+  async function submit(publish: boolean) {
     setError("");
     setSaving(true);
     try {
       const result = await saveWithImage(image, courseId, (thumbnail) =>
-        saveLesson({ id: lesson.id, title, description, status, isFreePreview: lesson.isFreePreview, thumbnail }),
+        saveLesson({ id: lesson.id, title, description, isFreePreview: lesson.isFreePreview, thumbnail }),
       );
       if (!result.ok) {
         setError(result.error);
         return;
       }
       await draft.clear();
+      setImage(null);
+      if (publish) {
+        const published = await setPublished({ kind: "lesson", id: lesson.id, status: "published" });
+        if (!published.ok) {
+          setError(`Saved, but not published yet: ${published.error}.`);
+          router.refresh();
+          return;
+        }
+      }
       onDone();
       router.refresh();
     } catch {
@@ -82,7 +97,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
       className="flex flex-col gap-gutter-md border-t border-outline-variant bg-surface-container-low p-gutter-md"
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        void submit(false);
       }}
     >
       {draft.restored && (
@@ -115,25 +130,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
           className={fieldClass}
         />
       </Field>
-      <Field label="Status" htmlFor={`edit-status-${lesson.id}`}>
-        <select
-          id={`edit-status-${lesson.id}`}
-          value={status}
-          onChange={(event) => setStatus(event.target.value as "draft" | "published")}
-          className={fieldClass}
-        >
-          <option value="draft">Unpublished (Draft)</option>
-          <option value="published">Published</option>
-        </select>
-      </Field>
-      <LessonVideoFile
-        lessonId={lesson.id}
-        title={lesson.title}
-        onReplaced={(unpublished) => {
-          if (unpublished) setStatus("draft");
-          router.refresh();
-        }}
-      />
+      <LessonVideoFile lessonId={lesson.id} title={lesson.title} onReplaced={() => router.refresh()} />
       <ImagePicker label="Thumbnail" current={lesson.thumbnail} pending={image} onChange={setImage} />
       {error && (
         <p role="alert" className="font-body text-body-md text-error">
@@ -148,13 +145,22 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
           }}
         />
       )}
-      <div className="flex justify-end gap-gutter-sm">
+      <div className="flex flex-wrap justify-end gap-gutter-sm">
         <button type="button" onClick={() => (dirty ? setConfirming(true) : onDone())} className={secondaryButton}>
           Cancel
         </button>
-        <button type="submit" disabled={saving} className={primaryButton}>
+        <button
+          type="submit"
+          disabled={saving}
+          className={lesson.status === "draft" ? secondaryButton : primaryButton}
+        >
           Save Video
         </button>
+        {lesson.status === "draft" && (
+          <button type="button" disabled={saving} onClick={() => void submit(true)} className={primaryButton}>
+            Save &amp; Publish
+          </button>
+        )}
       </div>
     </form>
   );
@@ -235,6 +241,7 @@ export function LessonList({
         <ol aria-label="Course videos" className="flex flex-col gap-gutter-sm">
           {ordered.map((lesson, index) => {
             const views = `${number.format(lesson.views)} ${lesson.views === 1 ? "view" : "views"}`;
+            const length = videoLength(lesson.durationSeconds, lesson.video);
             return (
               <li
                 key={lesson.id}
@@ -266,9 +273,12 @@ export function LessonList({
                     {index + 1}
                   </span>
                   <Thumbnail path={lesson.thumbnail?.path ?? null} alt="" className="w-24 shrink-0 rounded-sm md:w-28">
-                    <span className="absolute bottom-1 right-1 rounded-sm bg-on-surface/80 px-1 font-mono text-mono-sm tabular-nums text-surface">
-                      {lesson.durationSeconds > 0 ? formatClock(lesson.durationSeconds) : "--:--"}
-                    </span>
+                    <VideoPreviewButton lessonId={lesson.id} title={lesson.title} ready={length !== null} />
+                    {length !== null && (
+                      <span className="pointer-events-none absolute bottom-1 right-1 rounded-sm bg-on-surface/80 px-1 font-mono text-mono-sm tabular-nums text-surface">
+                        {formatClock(length)}
+                      </span>
+                    )}
                   </Thumbnail>
                   <div className="min-w-0 flex-1 basis-40">
                     <p className="line-clamp-2 font-title text-title-sm text-on-surface">{lesson.title}</p>
@@ -277,14 +287,18 @@ export function LessonList({
                         Free Preview
                       </span>
                     )}
+                    <VideoStateNote durationSeconds={lesson.durationSeconds} video={lesson.video} />
                     <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-                      {lesson.status === "published" ? `Published • ${views}` : "Unpublished • Draft"} •{" "}
+                      {views} •{" "}
                       <a href="#resources" className="hover:text-on-surface hover:underline">
                         {lesson.attachments}
                       </a>
                     </p>
                   </div>
-                  <div className="flex w-full items-center gap-gutter-xs border-t border-outline-variant pt-gutter-sm md:w-auto md:shrink-0 md:border-0 md:pt-0">
+                  <div className="flex w-full flex-wrap items-center gap-gutter-xs border-t border-outline-variant pt-gutter-sm md:w-auto md:shrink-0 md:flex-nowrap md:border-0 md:pt-0">
+                    <div className="mr-gutter-xs">
+                      <PublishToggle kind="lesson" id={lesson.id} title={lesson.title} status={lesson.status} showLabel />
+                    </div>
                     <button
                       type="button"
                       disabled={pending}

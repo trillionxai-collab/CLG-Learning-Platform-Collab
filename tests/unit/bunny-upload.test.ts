@@ -111,6 +111,38 @@ describe("getVideo", () => {
   });
 });
 
+describe("getVideoState", () => {
+  const state = async (response: Response | Error) => {
+    if (response instanceof Error) fetchMock.mockRejectedValue(response);
+    else fetchMock.mockResolvedValue(response);
+    const { getVideoState } = await import("@/lib/bunny");
+    return getVideoState("v");
+  };
+
+  it("is ready with the rounded length once encoding is done", async () => {
+    expect(await state(json({ status: 4, encodeProgress: 100, length: 60.6 }))).toEqual({ state: "ready", length: 61 });
+  });
+
+  it("is processing with the percent while Bunny encodes", async () => {
+    expect(await state(json({ status: 3, encodeProgress: 45, length: 0 }))).toEqual({ state: "processing", percent: 45 });
+  });
+
+  it("is failed on Bunny's error statuses", async () => {
+    expect(await state(json({ status: 5, encodeProgress: 10 }))).toEqual({ state: "failed" });
+    expect(await state(json({ status: 6, encodeProgress: 0 }))).toEqual({ state: "failed" });
+  });
+
+  it("is missing when no file reached Bunny or the video is gone", async () => {
+    expect(await state(json({ status: 0, encodeProgress: 0 }))).toEqual({ state: "missing" });
+    expect(await state(json({}, 404))).toEqual({ state: "missing" });
+  });
+
+  it("is unknown, never thrown, when Bunny cannot be asked", async () => {
+    expect(await state(json({}, 500))).toEqual({ state: "unknown" });
+    expect(await state(new Error("network down"))).toEqual({ state: "unknown" });
+  });
+});
+
 describe("deleteVideo", () => {
   it("deletes the video", async () => {
     fetchMock.mockResolvedValue(json({ success: true }));

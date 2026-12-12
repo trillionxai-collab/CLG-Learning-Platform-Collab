@@ -6,18 +6,21 @@ import { setPublished } from "@/app/admin/actions";
 
 /**
  * The Publish switch on a library row. Publishing a video needs Bunny to be
- * done encoding; the reason it was refused shows under the switch.
+ * done encoding; the reason it was refused shows under the switch. With
+ * `showLabel` the switch says "Published" or "Unpublished" next to it.
  */
 export function PublishToggle({
   kind,
   id,
   title,
   status,
+  showLabel = false,
 }: {
   kind: "lesson" | "course" | "resource";
   id: string;
   title: string;
   status: "draft" | "published";
+  showLabel?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -40,8 +43,7 @@ export function PublishToggle({
     });
   }
 
-  return (
-    <div className="flex flex-col items-start gap-gutter-xs">
+  const toggleSwitch = (
       <button
         type="button"
         role="switch"
@@ -59,6 +61,23 @@ export function PublishToggle({
           }`}
         />
       </button>
+  );
+
+  return (
+    <div className="flex flex-col items-start gap-gutter-xs">
+      {showLabel ? (
+        <div className="flex items-center gap-gutter-xs">
+          {toggleSwitch}
+          <span
+            aria-hidden
+            className={`font-label text-label-md ${on ? "text-success" : "text-on-surface-variant"}`}
+          >
+            {on ? "Published" : "Unpublished"}
+          </span>
+        </div>
+      ) : (
+        toggleSwitch
+      )}
       {error && (
         <p role="alert" className="max-w-40 font-body text-body-sm text-error">
           {error}

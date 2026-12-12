@@ -195,17 +195,15 @@ export type ProfilePurchase = {
   amountPaise: number;
 };
 export type ProfileData = {
-  lessonReminders: boolean;
   secondsWatched: number;
   certificates: ProfileCertificate[];
   purchases: ProfilePurchase[];
 };
 
-/** Everything the Profile page shows besides the viewer: reminders, watch time, certificates, paid purchases. */
+/** Everything the Profile page shows besides the viewer: watch time, certificates, paid purchases. */
 export async function getProfileData(userId: string): Promise<ProfileData> {
   const supabase = await createServerClient();
-  const [profile, progress, certificates, purchases] = await Promise.all([
-    supabase.from("profiles").select("lesson_reminders").eq("id", userId).single(),
+  const [progress, certificates, purchases] = await Promise.all([
     supabase.from("lesson_progress").select("seconds_watched").eq("user_id", userId),
     supabase
       .from("certificates")
@@ -219,13 +217,11 @@ export async function getProfileData(userId: string): Promise<ProfileData> {
       .eq("status", "paid")
       .order("paid_at", { ascending: false }),
   ]);
-  if (profile.error) throw new Error(`Could not load profile: ${profile.error.message}`);
   if (progress.error) throw new Error(`Could not load progress: ${progress.error.message}`);
   if (certificates.error) throw new Error(`Could not load certificates: ${certificates.error.message}`);
   if (purchases.error) throw new Error(`Could not load purchases: ${purchases.error.message}`);
 
   return {
-    lessonReminders: profile.data.lesson_reminders,
     secondsWatched: progress.data.reduce((sum, p) => sum + p.seconds_watched, 0),
     certificates: certificates.data.map((c) => ({
       credentialId: c.credential_id,

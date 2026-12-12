@@ -300,6 +300,7 @@ test("publishing waits for Bunny to finish encoding, then shows the duration", a
 
   const row = page.getByRole("listitem").filter({ hasText: "Level 1" });
   await expect(row).toContainText("12:45");
+  await expect(row.getByRole("switch", { name: "Publish Level 1" })).toBeChecked();
   await expect(row).toContainText("Published");
   await expect(row).toContainText("Free Preview Active");
   const saved = await lessonByTitle("Level 1");
@@ -531,15 +532,70 @@ test("a lesson's video file can be replaced from the course page", async ({ page
   expect(tus.creations[0].videoid).toBe(after.bunny_video_id);
   expect(after.status).toBe("draft"); // published again once Bunny has processed it
   expect((await bunnyState(before.bunny_video_id)).deleted).toBe(true);
-  await expect(page.getByLabel("Status", { exact: true })).toHaveValue("draft");
+  const row = page.getByRole("listitem").filter({ hasText: "Level 1" });
+  await expect(row.getByRole("switch", { name: "Publish Level 1" })).not.toBeChecked();
+  await expect(row).toContainText("Processing 0%");
+  await expect(row.getByRole("button", { name: "Level 1: no finished video yet" })).toBeDisabled();
 
-  // Publish it again once Bunny is done: the new length is stored.
+  // Save & Publish while Bunny still works: the details are saved, the video stays unpublished.
+  await page.getByLabel("Video Title").fill("Level 1");
+  await page.getByLabel("Description").fill("Edited while processing");
+  await page.getByRole("button", { name: "Save & Publish" }).click();
+  await expect(page.getByText("Saved, but not published yet: Video is still processing.")).toBeVisible();
+  expect(await lessonByTitle("Level 1")).toMatchObject({ status: "draft" });
+  const { data: edited } = await db().from("lessons").select("description").eq("id", after.id).single();
+  expect(edited?.description).toBe("Edited while processing");
+
+  // Once Bunny is done, Save & Publish publishes and stores the new length.
   await setEncoding(after.bunny_video_id, 100, 300);
-  await page.getByLabel("Status", { exact: true }).selectOption("published");
-  await page.getByRole("button", { name: "Save Video" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Level 1" })).toContainText("5:00");
+  await page.getByRole("button", { name: "Save & Publish" }).click();
+  await expect(row).toContainText("5:00");
+  await expect(row.getByRole("switch", { name: "Publish Level 1" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Save & Publish" })).toHaveCount(0);
   const saved = await lessonByTitle("Level 1");
   expect(saved).toMatchObject({ status: "published", duration_seconds: 300 });
+});
+
+test("Save Video keeps the status and the row switch publishes and unpublishes", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto(`/admin/content/courses/${courseId}`);
+  const row = page.getByRole("listitem").filter({ hasText: "Level 1" });
+  const toggle = row.getByRole("switch", { name: "Publish Level 1" });
+  await expect(toggle).toBeChecked();
+
+  await page.getByRole("button", { name: "Edit Level 1" }).click();
+  await expect(page.getByLabel("Status", { exact: true })).toHaveCount(0);
+  await page.getByLabel("Description").fill("Saved without touching the status");
+  await page.getByRole("button", { name: "Save Video" }).click();
+  await expect(page.getByLabel("Video Title")).toHaveCount(0);
+  expect((await lessonByTitle("Level 1")).status).toBe("published");
+
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(row).toContainText("Unpublished");
+  expect((await lessonByTitle("Level 1")).status).toBe("draft");
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect((await lessonByTitle("Level 1")).status).toBe("published");
+});
+
+test("an admin can play a video from the course page and the Videos tab", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await stubPlayer(page);
+  const lesson = await lessonByTitle("Level 1");
+  await page.goto(`/admin/content/courses/${courseId}`);
+  await page.getByRole("button", { name: "Play Level 1", exact: true }).click();
+  const player = page.getByRole("dialog", { name: "Level 1" });
+  await expect(player.locator("iframe")).toHaveAttribute(
+    "src",
+    new RegExp(`^https://player\\.mediadelivery\\.net/embed/[^/]+/${lesson.bunny_video_id}\\?token=[0-9a-f]{64}&expires=\\d+$`),
+  );
+  await player.getByRole("button", { name: "Close" }).click();
+  await expect(player).toBeHidden();
+
+  await page.goto("/admin/content?tab=videos");
+  await page.getByRole("button", { name: "Play Level 1", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Level 1" }).locator("iframe")).toBeVisible();
 });
 
 test("deleting a lesson deletes its Bunny video and the row", async ({ page }) => {
@@ -556,6 +612,58 @@ test("deleting a lesson deletes its Bunny video and the row", async ({ page }) =
   expect(state.deleted).toBe(true);
   const { data } = await db().from("lessons").select("id").eq("id", lesson.id);
   expect(data).toEqual([]);
+});
+
+test("an Unpublished course can be deleted with its Bunny videos and certificates stay valid; a published one cannot", async ({ page }) => {
+  const title = `${COURSE} Delete Me`;
+  const { data: course } = await db()
+    .from("courses")
+    .insert({ slug: `test-course-delete-${randomUUID().slice(0, 8)}`, title, topic: "Test Topic", status: "published" })
+    .select("id")
+    .single();
+  const created = await fetch("http://127.0.0.1:4011/library/1/videos", {
+    method: "POST",
+    headers: { AccessKey: "test" },
+    body: JSON.stringify({ title: "Doomed" }),
+  });
+  const { guid } = (await created.json()) as { guid: string };
+  await db().from("lessons").insert({ course_id: course!.id, position: 1, title: "Doomed", bunny_video_id: guid });
+  const credentialId = `CL-CERT-E2E-${randomUUID().slice(0, 8)}`;
+  await db().from("certificates").insert({
+    user_id: learnerUser.id,
+    course_id: course!.id,
+    credential_id: credentialId,
+    name_on_certificate: "E2E User",
+    course_title: title,
+    lesson_count: 1,
+    duration_seconds: 60,
+  });
+
+  await signIn(page, ADMIN);
+  await page.goto(`/admin/content/courses/${course!.id}`);
+  const visibility = page.getByRole("region", { name: "Course visibility" });
+  await expect(visibility).toContainText("Learners can see this course");
+  await expect(visibility.getByRole("button", { name: "Delete Course" })).toHaveCount(0);
+
+  await visibility.getByRole("switch", { name: `Publish ${title}` }).click();
+  await expect(visibility).toContainText("Hidden from learners until published");
+  await visibility.getByRole("button", { name: "Delete Course" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete this course?" });
+  await expect(dialog).toContainText("1 video (also deleted from Bunny)");
+  await expect(dialog).toContainText("Certificates learners already earned stay valid.");
+  await dialog.getByRole("button", { name: "Delete course" }).click();
+
+  await expect(page).toHaveURL(/\/admin\/content\?tab=courses$/);
+  await expect(page.getByRole("row").filter({ hasText: title })).toHaveCount(0);
+  const { data: left } = await db().from("courses").select("id").eq("id", course!.id);
+  expect(left).toEqual([]);
+  expect((await bunnyState(guid)).deleted).toBe(true);
+
+  // The learner's certificate is still there and still opens, with its own title.
+  const { data: cert } = await db().from("certificates").select("course_id").eq("credential_id", credentialId).single();
+  expect(cert?.course_id).toBeNull();
+  await learnerPage.goto(`/certificates/${credentialId}`);
+  await expect(learnerPage.getByRole("region", { name: "Certificate" })).toContainText(title);
 });
 
 test("a learner calling saveCourse directly gets an error and changes nothing", async ({ browser, page }) => {

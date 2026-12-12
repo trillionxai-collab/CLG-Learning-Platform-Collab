@@ -5,6 +5,13 @@ import { defineConfig, devices } from "@playwright/test";
 // so they need the same .env.local as the app.
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
+// Refuse to start against a hosted Supabase project: the specs create and
+// delete users, purchases and courses with the service role.
+const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname : "";
+if (supabaseHost !== "127.0.0.1" && supabaseHost !== "localhost") {
+  throw new Error(`E2E tests only run against the local Supabase stack, not ${process.env.NEXT_PUBLIC_SUPABASE_URL ?? "(unset)"}.`);
+}
+
 // supabase-js (used by the test helpers) needs a global WebSocket. Node 22+
 // has one; Node 20 only behind this flag. Workers inherit NODE_OPTIONS.
 if (typeof WebSocket === "undefined") {

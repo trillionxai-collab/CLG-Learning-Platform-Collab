@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { reorderLessons } from "@/app/admin/actions";
 import { CourseFormButton } from "@/components/admin/CourseForm";
+import { DeleteCourseButton } from "@/components/admin/DeleteCourseButton";
 import { DraftChip } from "@/components/admin/DraftNotice";
 import { primaryButton } from "@/components/admin/Field";
 import { FreePreviewCard } from "@/components/admin/FreePreviewCard";
 import { LessonList } from "@/components/admin/LessonList";
+import { PublishToggle } from "@/components/admin/PublishToggle";
 import { newResourceDraftId } from "@/lib/drafts";
 import { ResourceTable } from "@/components/admin/ResourceTable";
 import { Badge } from "@/components/ui/Badge";
@@ -137,21 +139,42 @@ export function CourseManager({ course, editId }: { course: AdminCourse; editId:
             <Thumbnail path={course.thumbnailPath} alt={course.title} className="w-28 shrink-0 rounded-sm lg:w-full" />
             <div className="min-w-0 flex-1">
               <div className="hidden flex-wrap items-center gap-gutter-xs lg:flex">
-                {course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Unpublished</Badge>}
                 <Badge>Platform Pass</Badge>
               </div>
               <p className="line-clamp-2 font-title text-title-md text-on-surface lg:mt-gutter-xs lg:font-headline lg:text-headline-sm">
                 {course.title}
               </p>
               <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-                <span className="lg:hidden">
-                  {videos} • {course.status === "published" ? "Published" : "Unpublished"}
-                </span>
+                <span className="lg:hidden">{videos}</span>
                 <span className="hidden lg:inline">
                   {videos} • {number.format(course.enrolled)} enrolled learners
                 </span>
               </p>
             </div>
+          </section>
+          <section
+            aria-label="Course visibility"
+            className="flex flex-col gap-gutter-sm rounded-md border border-outline-variant p-gutter-md"
+          >
+            <div className="flex items-start justify-between gap-gutter-md">
+              <div className="min-w-0">
+                <p className="font-title text-title-sm text-on-surface">Course visibility</p>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  {course.status === "published"
+                    ? "Learners can see this course"
+                    : "Hidden from learners until published"}
+                </p>
+              </div>
+              <PublishToggle kind="course" id={course.id} title={course.title} status={course.status} showLabel />
+            </div>
+            {course.status === "draft" && (
+              <DeleteCourseButton
+                id={course.id}
+                title={course.title}
+                videoCount={course.lessonCount}
+                resourceCount={course.resources.length}
+              />
+            )}
           </section>
           <div className="flex flex-wrap gap-gutter-sm md:hidden">
             {editCourse}

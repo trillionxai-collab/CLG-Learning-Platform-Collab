@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin-auth";
-import { createVideo, deleteVideo, getVideo, signTusUpload } from "@/lib/bunny";
+import { createVideo, deleteVideo, getVideo, signEmbedUrl, signTusUpload } from "@/lib/bunny";
 import { isResourcePath, isThumbnailPath, nextFreeSlug, slugify } from "@/lib/content-utils";
 import { listLessonResources, type LessonResource } from "@/lib/admin-content";
 import { isCrop, staleThumbnailObjects, type Crop, type PickedImage } from "@/lib/image-crop";
@@ -94,7 +94,8 @@ const courseSchema = z.object({
   slug: text(60).optional(),
   description: text(2000),
   topic: required(60),
-  status,
+  /** Left out: an existing course keeps its status, a new one starts Unpublished. */
+  status: status.optional(),
   thumbnail: pickedImage("Invalid thumbnail.").optional(),
 });
 
@@ -118,7 +119,7 @@ export async function saveCourse(input: {
   slug?: string;
   description: string;
   topic: string;
-  status: "draft" | "published";
+  status?: "draft" | "published";
   thumbnail?: PickedImage;
 }): Promise<Done<{ id: string }> | Failure> {
   await requireAdmin();
@@ -137,7 +138,7 @@ export async function saveCourse(input: {
       title,
       description,
       topic,
-      status: parsed.data.status,
+      ...(parsed.data.status ? { status: parsed.data.status } : {}),
       ...imageColumns("thumbnail", thumbnail),
       ...(slug ? { slug } : {}),
     };
@@ -154,7 +155,7 @@ export async function saveCourse(input: {
     }
     const { data, error } = await db
       .from("courses")
-      .insert({ ...fields, slug: slug as string })
+      .insert({ status: "draft" as const, ...fields, slug: slug as string })
       .select("id")
       .single();
     if (error?.code === "23505") continue;
@@ -163,6 +164,57 @@ export async function saveCourse(input: {
     return { ok: true, id: data.id };
   }
   return fail("Could not find a free web address for this course. Try a different title.");
+}
+
+/**
+ * Deletes an Unpublished course with everything in it. Certificates learners
+ * earned stay valid: they keep their snapshot and lose only the course link
+ * (`on delete set null`). Bunny videos go first and any failure stops the
+ * delete, so no lesson is removed while its video is still on Bunny. Deleting
+ * the row removes the lessons, resources, progress and saved items (cascade);
+ * the Storage files go last, and a failure there is only logged (an orphan).
+ */
+export async function deleteCourse(id: string): Promise<Done | Failure> {
+  await requireAdmin();
+  if (!uuid.safeParse(id).success) return fail("Course not found.");
+  const db = createAdminClient();
+
+  const course = await db
+    .from("courses")
+    .select(
+      `status, thumbnail_path, thumbnail_source_path,
+       lessons(bunny_video_id, thumbnail_path, thumbnail_source_path),
+       resources(file_path, cover_path, cover_source_path)`,
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (course.error) throw new Error(`Could not load course: ${course.error.message}`);
+  if (!course.data) return fail("Course not found.");
+  const c = course.data;
+  if (c.status === "published") return fail("Unpublish the course before deleting it.");
+
+  const results = await Promise.allSettled(c.lessons.map((l) => deleteVideo(l.bunny_video_id)));
+  if (results.some((r) => r.status === "rejected")) {
+    return fail("Could not delete every video from Bunny, so the course was kept. Try again.");
+  }
+
+  const { error } = await db.from("courses").delete().eq("id", id);
+  if (error) throw new Error(`Could not delete course: ${error.message}`);
+
+  const images = [
+    c.thumbnail_path,
+    c.thumbnail_source_path,
+    ...c.lessons.flatMap((l) => [l.thumbnail_path, l.thumbnail_source_path]),
+    ...c.resources.flatMap((r) => [r.cover_path, r.cover_source_path]),
+  ];
+  await removeThumbnails([...new Set(images.filter((p): p is string => !!p && isThumbnailPath(p)))]);
+  const files = c.resources.map((r) => r.file_path).filter(isResourcePath);
+  if (files.length > 0) {
+    const removed = await db.storage.from("resources").remove(files);
+    if (removed.error) console.error(`Could not delete resource files ${files.join(", ")}: ${removed.error.message}`);
+  }
+  refreshContent();
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -220,7 +272,8 @@ export async function createLessonUpload(input: {
 type LessonChanges = {
   title: string;
   description: string;
-  status: "draft" | "published";
+  /** Left out: the lesson keeps its status. */
+  status?: "draft" | "published";
   isFreePreview: boolean;
   thumbnail?: PickedImage;
 };
@@ -240,8 +293,9 @@ async function applyLessonChanges(id: string, changes: LessonChanges): Promise<D
   if (current.error) throw new Error(`Could not load lesson: ${current.error.message}`);
   if (!current.data) return fail("Lesson not found.");
 
+  const nextStatus = changes.status ?? (current.data.status as "draft" | "published");
   let durationSeconds: number | undefined;
-  if (changes.status === "published" && current.data.status !== "published") {
+  if (nextStatus === "published" && current.data.status !== "published") {
     let video: Awaited<ReturnType<typeof getVideo>>;
     try {
       video = await getVideo(current.data.bunny_video_id);
@@ -269,7 +323,7 @@ async function applyLessonChanges(id: string, changes: LessonChanges): Promise<D
     .update({
       title: changes.title,
       description: changes.description,
-      status: changes.status,
+      status: nextStatus,
       ...imageColumns("thumbnail", changes.thumbnail),
       ...(durationSeconds === undefined ? {} : { duration_seconds: durationSeconds }),
     })
@@ -288,7 +342,7 @@ const lessonSchema = z.object({
   id: uuid,
   title: required(120),
   description: text(2000),
-  status,
+  status: status.optional(),
   isFreePreview: z.boolean(),
   thumbnail: pickedImage("Invalid thumbnail.").optional(),
 });
@@ -298,7 +352,8 @@ export async function saveLesson(input: {
   id: string;
   title: string;
   description: string;
-  status: "draft" | "published";
+  /** Left out: the lesson keeps its status. */
+  status?: "draft" | "published";
   isFreePreview: boolean;
   thumbnail?: PickedImage;
 }): Promise<Done | Failure> {
@@ -360,7 +415,8 @@ const resourceSchema = z.object({
   description: text(2000),
   courseId: uuid,
   lessonId: uuid.nullish(),
-  status,
+  /** Left out: an existing resource keeps its status, a new one starts Unpublished. */
+  status: status.optional(),
   filePath: z.string().refine(isResourcePath, "Invalid file."),
   fileName: required(200),
   sizeBytes: z.number().int().positive(),
@@ -394,7 +450,7 @@ export async function saveResource(input: {
   description: string;
   courseId: string;
   lessonId?: string | null;
-  status: "draft" | "published";
+  status?: "draft" | "published";
   filePath: string;
   fileName: string;
   sizeBytes: number;
@@ -426,7 +482,7 @@ export async function saveResource(input: {
     description: data.description,
     course_id: data.courseId,
     lesson_id: lessonId,
-    status: data.status,
+    ...(data.status ? { status: data.status } : {}),
     file_path: data.filePath,
     file_name: data.fileName,
     size_bytes: actualSize,
@@ -435,7 +491,11 @@ export async function saveResource(input: {
   };
 
   if (!data.id) {
-    const { data: row, error } = await db.from("resources").insert(fields).select("id").single();
+    const { data: row, error } = await db
+      .from("resources")
+      .insert({ status: "draft" as const, ...fields })
+      .select("id")
+      .single();
     if (error) throw new Error(`Could not create resource: ${error.message}`);
     refreshContent();
     return { ok: true, id: row.id };
@@ -592,6 +652,19 @@ export async function lessonVideoInfo(
   } catch {
     return fail("Could not check the video with Bunny.");
   }
+}
+
+/**
+ * A signed player link (1 hour) for the admin preview. Works for drafts; the
+ * preview records no progress, because only learner pages report it.
+ */
+export async function adminVideoUrl(lessonId: string): Promise<Done<{ url: string }> | Failure> {
+  await requireAdmin();
+  if (!uuid.safeParse(lessonId).success) return fail("Video not found.");
+  const lesson = await createAdminClient().from("lessons").select("bunny_video_id").eq("id", lessonId).maybeSingle();
+  if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
+  if (!lesson.data) return fail("Video not found.");
+  return { ok: true, url: signEmbedUrl(lesson.data.bunny_video_id) };
 }
 
 /**

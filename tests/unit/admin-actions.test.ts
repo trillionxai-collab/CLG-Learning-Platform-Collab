@@ -17,6 +17,7 @@ const bunny = {
   createVideo: vi.fn(),
   deleteVideo: vi.fn(),
   getVideo: vi.fn(),
+  signEmbedUrl: vi.fn(),
   signTusUpload: vi.fn(),
 };
 vi.mock("@/lib/bunny", () => bunny);
@@ -79,6 +80,8 @@ describe("admin actions when the caller is not an admin", () => {
     ["startVideoReplacement", async () => (await import("@/app/admin/actions")).startVideoReplacement(ID)],
     ["finishVideoReplacement", async () => (await import("@/app/admin/actions")).finishVideoReplacement({ lessonId: ID, videoId: "v2" })],
     ["discardVideoUpload", async () => (await import("@/app/admin/actions")).discardVideoUpload("v2")],
+    ["deleteCourse", async () => (await import("@/app/admin/actions")).deleteCourse(ID)],
+    ["adminVideoUrl", async () => (await import("@/app/admin/actions")).adminVideoUrl(ID)],
   ];
 
   it.each(calls)("%s rejects before any query", async (_name, call) => {
@@ -393,6 +396,16 @@ describe("image fields", () => {
     expect(removed).toEqual([]); // and the old image was not deleted
   });
 
+  it("saveLesson without a status keeps the lesson's status and does not ask Bunny", async () => {
+    requireAdmin.mockResolvedValue();
+    const { updates } = lessonDb();
+    const { saveLesson } = await import("@/app/admin/actions");
+    expect(await saveLesson({ id: ID, title: "New title", description: "", isFreePreview: false })).toEqual({ ok: true });
+    expect(updates[0]).toMatchObject({ title: "New title", status: "draft" });
+    expect(updates[0]).not.toHaveProperty("duration_seconds");
+    expect(bunny.getVideo).not.toHaveBeenCalled();
+  });
+
   it("saveLesson still succeeds when deleting the old image fails", async () => {
     requireAdmin.mockResolvedValue();
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -562,5 +575,111 @@ describe("replacing a lesson's video", () => {
     const { discardVideoUpload } = await import("@/app/admin/actions");
     expect(await discardVideoUpload("v9")).toEqual({ ok: true });
     expect(bunny.deleteVideo).toHaveBeenCalledWith("v9");
+  });
+});
+
+describe("adminVideoUrl", () => {
+  it("signs the lesson's video, drafts too", async () => {
+    requireAdmin.mockResolvedValue();
+    bunny.signEmbedUrl.mockReturnValue("https://player.example/embed/v1?token=t");
+    const table = { select: () => table, eq: () => table, maybeSingle: async () => ({ data: { bunny_video_id: "v1" }, error: null }) };
+    createAdminClient.mockReturnValue({ from: () => table });
+    const { adminVideoUrl } = await import("@/app/admin/actions");
+    expect(await adminVideoUrl(ID)).toEqual({ ok: true, url: "https://player.example/embed/v1?token=t" });
+    expect(bunny.signEmbedUrl).toHaveBeenCalledWith("v1");
+  });
+
+  it("refuses an id that is not a uuid before any query", async () => {
+    requireAdmin.mockResolvedValue();
+    const { adminVideoUrl } = await import("@/app/admin/actions");
+    expect(await adminVideoUrl("nope")).toEqual({ ok: false, error: "Video not found." });
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteCourse", () => {
+  const THUMB = `${ID}/11111111-1111-4111-8111-111111111111.webp`;
+  const COVER = `${ID}/22222222-2222-4222-8222-222222222222.webp`;
+  const FILE = `${ID}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.pdf`;
+  const draftCourse = {
+    status: "draft",
+    thumbnail_path: THUMB,
+    thumbnail_source_path: null,
+    lessons: [
+      { bunny_video_id: "v1", thumbnail_path: null, thumbnail_source_path: null },
+      { bunny_video_id: "v2", thumbnail_path: THUMB, thumbnail_source_path: null },
+    ],
+    resources: [{ file_path: FILE, cover_path: COVER, cover_source_path: null }],
+  };
+
+  function setup(course: object | null) {
+    requireAdmin.mockResolvedValue();
+    const events: string[] = [];
+    const from = (name: string) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        delete: () => {
+          events.push(`delete ${name}`);
+          return query;
+        },
+        maybeSingle: async () => ({ data: course, error: null }),
+        then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+      };
+      return query;
+    };
+    const storage = {
+      from: (bucket: string) => ({
+        remove: async (paths: string[]) => {
+          events.push(`remove ${bucket} ${paths.join(",")}`);
+          return { data: [], error: null };
+        },
+      }),
+    };
+    createAdminClient.mockReturnValue({ from, storage });
+    bunny.deleteVideo.mockImplementation(async (id: string) => {
+      events.push(`bunny ${id}`);
+    });
+    return events;
+  }
+
+  it("refuses a published course without deleting anything", async () => {
+    const events = setup({ ...draftCourse, status: "published" });
+    const { deleteCourse } = await import("@/app/admin/actions");
+    expect(await deleteCourse(ID)).toEqual({ ok: false, error: "Unpublish the course before deleting it." });
+    expect(events).toEqual([]);
+  });
+
+  it("deletes the Bunny videos, then the course, then its files", async () => {
+    const events = setup(draftCourse);
+    const { deleteCourse } = await import("@/app/admin/actions");
+    expect(await deleteCourse(ID)).toEqual({ ok: true });
+    expect(events).toEqual([
+      "bunny v1",
+      "bunny v2",
+      "delete courses",
+      `remove thumbnails ${THUMB},${COVER}`,
+      `remove resources ${FILE}`,
+    ]);
+  });
+
+  it("keeps the course when a Bunny delete fails", async () => {
+    const events = setup(draftCourse);
+    bunny.deleteVideo.mockImplementation(async (id: string) => {
+      if (id === "v2") throw new Error("Bunny down");
+    });
+    const { deleteCourse } = await import("@/app/admin/actions");
+    expect(await deleteCourse(ID)).toEqual({
+      ok: false,
+      error: "Could not delete every video from Bunny, so the course was kept. Try again.",
+    });
+    expect(events).not.toContain("delete courses");
+  });
+
+  it("says not found for an unknown course", async () => {
+    const events = setup(null);
+    const { deleteCourse } = await import("@/app/admin/actions");
+    expect(await deleteCourse(ID)).toEqual({ ok: false, error: "Course not found." });
+    expect(events).toEqual([]);
   });
 });

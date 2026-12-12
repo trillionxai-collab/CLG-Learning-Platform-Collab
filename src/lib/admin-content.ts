@@ -1,6 +1,7 @@
 import "server-only";
 import { requireAdmin } from "@/lib/admin-auth";
-import { attachmentsLine } from "@/lib/content-utils";
+import { getVideoState } from "@/lib/bunny";
+import { attachmentsLine, type VideoState } from "@/lib/content-utils";
 import { toPickedImage, type PickedImage } from "@/lib/image-crop";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -19,6 +20,8 @@ export type VideoRow = {
   topic: string;
   title: string;
   durationSeconds: number;
+  /** Bunny's state, only for a video with no stored length yet. */
+  video: VideoState | null;
   status: Status;
   views: number;
   updatedAt: string;
@@ -50,6 +53,15 @@ export type ResourceRow = {
 
 export type ContentLibrary = { videos: VideoRow[]; courses: CourseRow[]; resources: ResourceRow[] };
 
+/** Bunny's state for each lesson with no stored length yet, asked in parallel. */
+async function videoStates(
+  rows: { id: string; bunny_video_id: string; duration_seconds: number }[],
+): Promise<Map<string, VideoState>> {
+  const pending = rows.filter((r) => r.duration_seconds === 0);
+  const states = await Promise.all(pending.map((r) => getVideoState(r.bunny_video_id)));
+  return new Map(pending.map((r, i) => [r.id, states[i]]));
+}
+
 async function loadStats(): Promise<{ views: Map<string, number>; enrolled: Map<string, number> }> {
   const { data, error } = await createAdminClient().rpc("admin_content_stats");
   if (error) throw new Error(`Could not load content stats: ${error.message}`);
@@ -66,7 +78,7 @@ export async function getContentLibrary(): Promise<ContentLibrary> {
   const [lessons, courses, resources, stats] = await Promise.all([
     db
       .from("lessons")
-      .select("id, course_id, title, duration_seconds, status, updated_at, courses(title, topic)")
+      .select("id, course_id, title, bunny_video_id, duration_seconds, status, updated_at, courses(title, topic)")
       .order("updated_at", { ascending: false }),
     db
       .from("courses")
@@ -81,6 +93,7 @@ export async function getContentLibrary(): Promise<ContentLibrary> {
   if (lessons.error) throw new Error(`Could not load videos: ${lessons.error.message}`);
   if (courses.error) throw new Error(`Could not load courses: ${courses.error.message}`);
   if (resources.error) throw new Error(`Could not load resources: ${resources.error.message}`);
+  const states = await videoStates(lessons.data);
 
   const typesByLesson = new Map<string, string[]>();
   for (const r of resources.data) {
@@ -95,6 +108,7 @@ export async function getContentLibrary(): Promise<ContentLibrary> {
       topic: l.courses?.topic ?? "",
       title: l.title,
       durationSeconds: l.duration_seconds,
+      video: states.get(l.id) ?? null,
       status: l.status as Status,
       views: stats.views.get(l.id) ?? 0,
       updatedAt: l.updated_at,
@@ -212,6 +226,8 @@ export type AdminLesson = {
   description: string;
   status: Status;
   durationSeconds: number;
+  /** Bunny's state, only for a video with no stored length yet. */
+  video: VideoState | null;
   thumbnail: PickedImage | null;
   isFreePreview: boolean;
   views: number;
@@ -237,7 +253,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
       .from("courses")
       .select(
         `id, slug, title, description, topic, thumbnail_path, thumbnail_source_path, thumbnail_crop, status, updated_at,
-         lessons(id, position, updated_at, title, description, status, duration_seconds, thumbnail_path, thumbnail_source_path,
+         lessons(id, position, updated_at, title, description, status, bunny_video_id, duration_seconds, thumbnail_path, thumbnail_source_path,
            thumbnail_crop, is_free_preview, resources(type)),
          resources(id, title, type, status, file_name, size_bytes, lesson_id, lessons(title, position))`,
       )
@@ -249,6 +265,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
   if (course.error) throw new Error(`Could not load course: ${course.error.message}`);
   if (!course.data) return null;
   const c = course.data;
+  const states = await videoStates(c.lessons);
 
   const lessons: AdminLesson[] = c.lessons.map((l) => ({
     id: l.id,
@@ -258,6 +275,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     description: l.description,
     status: l.status as Status,
     durationSeconds: l.duration_seconds,
+    video: states.get(l.id) ?? null,
     thumbnail: toPickedImage(l.thumbnail_path, l.thumbnail_source_path, l.thumbnail_crop),
     isFreePreview: l.is_free_preview,
     views: stats.views.get(l.id) ?? 0,

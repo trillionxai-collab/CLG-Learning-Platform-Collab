@@ -148,7 +148,7 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
       .eq("lessons.courses.status", "published"),
     db
       .from("certificates")
-      .select("credential_id, issued_at, courses(title)")
+      .select("credential_id, issued_at, course_title")
       .eq("user_id", id)
       .order("issued_at", { ascending: false }),
   ]);
@@ -212,7 +212,7 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
     lessonsTotal: courses.reduce((sum, c) => sum + c.total, 0),
     certificates: certificates.data.map((row) => ({
       credentialId: row.credential_id,
-      courseTitle: row.courses?.title ?? "Course",
+      courseTitle: row.course_title,
       issuedAt: row.issued_at,
     })),
   };

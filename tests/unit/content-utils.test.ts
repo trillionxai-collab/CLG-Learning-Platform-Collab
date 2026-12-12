@@ -7,6 +7,8 @@ import {
   nextFreeSlug,
   objectPath,
   slugify,
+  videoLength,
+  videoStateNote,
 } from "@/lib/content-utils";
 
 describe("slugify", () => {
@@ -82,5 +84,24 @@ describe("acceptsFile", () => {
   });
   it("takes anything when accept is empty", () => {
     expect(acceptsFile("", file("x.bin", ""))).toBe(true);
+  });
+});
+
+describe("video length and state note", () => {
+  it("uses the stored length, and Bunny's only when none is stored", () => {
+    expect(videoLength(300, null)).toBe(300);
+    expect(videoLength(300, { state: "processing", percent: 10 })).toBe(300);
+    expect(videoLength(0, { state: "ready", length: 61 })).toBe(61);
+    expect(videoLength(0, { state: "processing", percent: 10 })).toBeNull();
+    expect(videoLength(0, null)).toBeNull();
+  });
+
+  it("notes only a video that is not ready", () => {
+    expect(videoStateNote(300, null)).toBeNull();
+    expect(videoStateNote(0, { state: "ready", length: 61 })).toBeNull();
+    expect(videoStateNote(0, { state: "processing", percent: 45 })).toBe("Processing 45%");
+    expect(videoStateNote(0, { state: "failed" })).toBe("Processing failed: replace the video");
+    expect(videoStateNote(0, { state: "missing" })).toBe("No video file yet");
+    expect(videoStateNote(0, { state: "unknown" })).toBe("Could not check the video");
   });
 });

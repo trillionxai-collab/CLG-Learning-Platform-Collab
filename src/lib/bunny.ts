@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import type { VideoState } from "@/lib/content-utils";
 import { env } from "@/lib/env";
 
 /**
@@ -77,6 +78,31 @@ export async function getVideo(videoId: string): Promise<{ encodeProgress: numbe
     encodeProgress: typeof body.encodeProgress === "number" ? body.encodeProgress : 0,
     length: typeof body.length === "number" ? body.length : 0,
   };
+}
+
+/**
+ * What an admin list shows for a video with no stored length. Bunny's
+ * `status`: 0 created (no file yet), 1-3 uploaded/processing, 4 finished,
+ * 5 error, 6 upload failed. Never throws: a Bunny failure is `unknown`.
+ */
+export async function getVideoState(videoId: string): Promise<VideoState> {
+  try {
+    const res = await fetch(`${apiBase()}/library/${env.BUNNY_LIBRARY_ID}/videos/${encodeURIComponent(videoId)}`, {
+      headers: accessHeaders(),
+      cache: "no-store",
+    });
+    if (res.status === 404) return { state: "missing" };
+    if (!res.ok) return { state: "unknown" };
+    const body = (await res.json()) as { status?: unknown; encodeProgress?: unknown; length?: unknown };
+    const status = typeof body.status === "number" ? body.status : null;
+    const percent = typeof body.encodeProgress === "number" ? body.encodeProgress : 0;
+    if (status === 5 || status === 6) return { state: "failed" };
+    if (percent === 100) return { state: "ready", length: typeof body.length === "number" ? Math.round(body.length) : 0 };
+    if (status === 0) return { state: "missing" };
+    return { state: "processing", percent };
+  } catch {
+    return { state: "unknown" };
+  }
 }
 
 /** Deletes a video. One that is already gone (404) counts as deleted. */

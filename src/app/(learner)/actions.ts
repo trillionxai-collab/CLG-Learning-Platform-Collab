@@ -208,20 +208,6 @@ export async function updateProfile(input: { fullName: string }): Promise<Action
   return { ok: true };
 }
 
-/** Turns lesson reminder emails on or off. */
-export async function setLessonReminders(on: boolean): Promise<ActionResult> {
-  const { userId } = await getUserAccess();
-  if (typeof on !== "boolean") return fail(MSG.generic);
-
-  const { error } = await (await createServerClient())
-    .from("profiles")
-    .update({ lesson_reminders: on })
-    .eq("id", userId);
-  if (error) return fail(MSG.generic);
-  revalidatePath("/profile");
-  return { ok: true };
-}
-
 /**
  * Saves a photo the browser has already uploaded to `avatars/{uid}/{file}`.
  * The path must be one of the learner's own files (`isOwnAvatarPath`, which

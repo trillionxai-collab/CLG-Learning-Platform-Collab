@@ -125,7 +125,7 @@ test("signed-out visitors go to sign-in and learners go home", async ({ page }) 
 
   await signIn(page, "learner@test.local");
   await page.goto("/admin/profile");
-  await expect(page).toHaveURL("http://localhost:3000/");
+  await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
 });
 
 test("the layout re-checks the database: a demoted admin with a stale token gets 404", async ({ page }) => {
