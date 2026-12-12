@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { CourseManager } from "@/components/admin/CourseManager";
 import { requireAdmin } from "@/lib/admin-auth";
-import { getAdminCourse } from "@/lib/admin-content";
+import { getAdminCourse, getCourseOptions } from "@/lib/admin-content";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -13,7 +13,7 @@ export default async function ManageCourseVideosPage({
   await requireAdmin();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const course = await getAdminCourse(id);
+  const [course, options] = await Promise.all([getAdminCourse(id), getCourseOptions()]);
   if (!course) notFound();
 
   const edit = (await searchParams).edit;
@@ -23,6 +23,11 @@ export default async function ManageCourseVideosPage({
   // after a reorder: the page already shows that order, and remounting would
   // wipe the "Order saved" message.
   return (
-    <CourseManager key={course.lessons.map((l) => l.id).sort().join()} course={course} editId={editId} />
+    <CourseManager
+      key={course.lessons.map((l) => l.id).sort().join()}
+      course={course}
+      courses={options.map(({ id, title }) => ({ id, title }))}
+      editId={editId}
+    />
   );
 }

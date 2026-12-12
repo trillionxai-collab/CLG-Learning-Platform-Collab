@@ -406,6 +406,73 @@ describe("image fields", () => {
     expect(bunny.getVideo).not.toHaveBeenCalled();
   });
 
+  const LESSON = "323e4567-e89b-42d3-a456-426614174000";
+  const NEW_COURSE = "423e4567-e89b-42d3-a456-426614174000";
+
+  /** A lesson in course ID; every lookup finds a row, and `log` records the writes in order. */
+  function moveDb(moveError?: string) {
+    const log: string[] = [];
+    const table = (name: string) => {
+      const t = {
+        select: () => t,
+        eq: () => t,
+        update: (fields: Record<string, unknown>) => {
+          log.push(`update ${name} ${JSON.stringify(fields)}`);
+          return t;
+        },
+        maybeSingle: async () => ({
+          data: { id: NEW_COURSE, course_id: ID, status: "draft", bunny_video_id: "v1", is_free_preview: false },
+          error: null,
+        }),
+        then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
+      };
+      return t;
+    };
+    const rpc = vi.fn(async (fn: string, args: unknown) => {
+      log.push(`rpc ${fn} ${JSON.stringify(args)}`);
+      return { error: fn === "move_lesson" && moveError ? { message: moveError } : null };
+    });
+    createAdminClient.mockReturnValue({ from: table, rpc });
+    return log;
+  }
+
+  it("saveLesson with another courseId moves the video first, and never makes it the new course's free preview", async () => {
+    requireAdmin.mockResolvedValue();
+    const log = moveDb();
+    const { saveLesson } = await import("@/app/admin/actions");
+    const result = await saveLesson({ id: LESSON, title: "Moved", description: "", isFreePreview: true, courseId: NEW_COURSE });
+    expect(result).toEqual({ ok: true });
+    expect(log[0]).toBe(`rpc move_lesson ${JSON.stringify({ p_lesson_id: LESSON, p_course_id: NEW_COURSE })}`);
+    expect(log.some((l) => l.includes("set_lesson_free_preview"))).toBe(false);
+    expect(log[1]).toMatch(/^update lessons .*"title":"Moved"/);
+  });
+
+  it("saveLesson with the lesson's own courseId does not move it", async () => {
+    requireAdmin.mockResolvedValue();
+    const log = moveDb();
+    const { saveLesson } = await import("@/app/admin/actions");
+    expect(await saveLesson({ id: LESSON, title: "Same", description: "", isFreePreview: false, courseId: ID })).toEqual({ ok: true });
+    expect(log.some((l) => l.includes("move_lesson"))).toBe(false);
+  });
+
+  it("saveLesson stops before saving the details when the move fails", async () => {
+    requireAdmin.mockResolvedValue();
+    const log = moveDb("db down");
+    const { saveLesson } = await import("@/app/admin/actions");
+    await expect(
+      saveLesson({ id: LESSON, title: "x", description: "", isFreePreview: false, courseId: NEW_COURSE }),
+    ).rejects.toThrow(/move the video/);
+    expect(log.filter((l) => l.startsWith("update"))).toEqual([]);
+  });
+
+  it("saveLesson rejects a courseId that is not a uuid", async () => {
+    requireAdmin.mockResolvedValue();
+    const { saveLesson } = await import("@/app/admin/actions");
+    const result = await saveLesson({ id: LESSON, title: "x", description: "", isFreePreview: false, courseId: "nope" });
+    expect(result.ok).toBe(false);
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
   it("saveLesson still succeeds when deleting the old image fails", async () => {
     requireAdmin.mockResolvedValue();
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);

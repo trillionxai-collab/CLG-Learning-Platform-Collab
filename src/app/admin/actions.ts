@@ -345,9 +345,16 @@ const lessonSchema = z.object({
   status: status.optional(),
   isFreePreview: z.boolean(),
   thumbnail: pickedImage("Invalid thumbnail.").optional(),
+  courseId: uuid.optional(),
 });
 
-/** Saves a lesson's details. See `applyLessonChanges` for the publish and free-preview rules. */
+/**
+ * Saves a lesson's details. See `applyLessonChanges` for the publish and
+ * free-preview rules. A different `courseId` first moves the video there
+ * (`move_lesson`: last in the new course, with its attached resources, and no
+ * longer a free preview). The move comes before the row update, which must
+ * stay the last step that can fail (see `applyLessonChanges`).
+ */
 export async function saveLesson(input: {
   id: string;
   title: string;
@@ -356,11 +363,28 @@ export async function saveLesson(input: {
   status?: "draft" | "published";
   isFreePreview: boolean;
   thumbnail?: PickedImage;
+  /** Left out: the lesson stays in its course. */
+  courseId?: string;
 }): Promise<Done | Failure> {
   await requireAdmin();
   const parsed = lessonSchema.safeParse(input);
   if (!parsed.success) return firstIssue(parsed.error);
-  const { id, ...changes } = parsed.data;
+  const { id, courseId, ...changes } = parsed.data;
+
+  if (courseId) {
+    const db = createAdminClient();
+    const lesson = await db.from("lessons").select("course_id").eq("id", id).maybeSingle();
+    if (lesson.error) throw new Error(`Could not load lesson: ${lesson.error.message}`);
+    if (!lesson.data) return fail("Lesson not found.");
+    if (lesson.data.course_id !== courseId) {
+      const course = await db.from("courses").select("id").eq("id", courseId).maybeSingle();
+      if (course.error) throw new Error(`Could not load course: ${course.error.message}`);
+      if (!course.data) return fail("Course not found.");
+      const { error } = await db.rpc("move_lesson", { p_lesson_id: id, p_course_id: courseId });
+      if (error) throw new Error(`Could not move the video: ${error.message}`);
+      changes.isFreePreview = false; // a moved video is never the new course's free preview
+    }
+  }
   return applyLessonChanges(id, changes);
 }
 

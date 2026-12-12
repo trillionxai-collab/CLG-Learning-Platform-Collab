@@ -545,6 +545,10 @@ export type Database = {
         Args: { method: string; order_id: string; payment_id: string }
         Returns: string
       }
+      move_lesson: {
+        Args: { p_course_id: string; p_lesson_id: string }
+        Returns: undefined
+      }
       reorder_lessons: {
         Args: { p_course_id: string; p_ordered_ids: string[] }
         Returns: undefined

@@ -9,7 +9,7 @@ import { DeleteCourseButton } from "@/components/admin/DeleteCourseButton";
 import { DraftChip } from "@/components/admin/DraftNotice";
 import { primaryButton } from "@/components/admin/Field";
 import { FreePreviewCard } from "@/components/admin/FreePreviewCard";
-import { LessonList } from "@/components/admin/LessonList";
+import { LessonList, type CourseChoice } from "@/components/admin/LessonList";
 import { PublishToggle } from "@/components/admin/PublishToggle";
 import { newResourceDraftId } from "@/lib/drafts";
 import { ResourceTable } from "@/components/admin/ResourceTable";
@@ -28,7 +28,16 @@ const smallPrimary =
  * course's resources on the right. The video order is kept here until
  * "Save Changes" (desktop) or "Save Order" (mobile).
  */
-export function CourseManager({ course, editId }: { course: AdminCourse; editId: string | null }) {
+export function CourseManager({
+  course,
+  courses,
+  editId,
+}: {
+  course: AdminCourse;
+  /** Every course, for moving a video to another one. */
+  courses: CourseChoice[];
+  editId: string | null;
+}) {
   const router = useRouter();
   const [order, setOrder] = useState(course.lessons.map((l) => l.id));
   const [saving, startTransition] = useTransition();
@@ -184,7 +193,14 @@ export function CourseManager({ course, editId }: { course: AdminCourse; editId:
         </div>
 
         <div className="flex min-w-0 flex-col gap-gutter-xl">
-          <LessonList courseId={course.id} lessons={course.lessons} order={order} onMove={move} editId={editId} />
+          <LessonList
+            courseId={course.id}
+            courses={courses}
+            lessons={course.lessons}
+            order={order}
+            onMove={move}
+            editId={editId}
+          />
 
           <section id="resources" aria-labelledby="course-resources" className="flex scroll-mt-32 flex-col gap-gutter-sm">
             <div className="flex flex-wrap items-center justify-between gap-gutter-sm">

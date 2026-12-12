@@ -23,19 +23,33 @@ import { saveWithImage } from "@/lib/thumbnail-upload";
 
 const number = new Intl.NumberFormat("en-IN");
 
-type LessonFields = { title: string; description: string };
+export type CourseChoice = { id: string; title: string };
+type LessonFields = { title: string; description: string; courseId?: string };
 
-function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; courseId: string; onDone: () => void }) {
+function LessonEditor({
+  lesson,
+  courseId,
+  courses,
+  onDone,
+}: {
+  lesson: AdminLesson;
+  courseId: string;
+  courses: CourseChoice[];
+  onDone: () => void;
+}) {
   const router = useRouter();
-  const server: LessonFields = { title: lesson.title, description: lesson.description };
+  const server: LessonFields = { title: lesson.title, description: lesson.description, courseId };
   const [title, setTitle] = useState(server.title);
   const [description, setDescription] = useState(server.description);
+  const [targetId, setTargetId] = useState(courseId);
   const [image, setImage] = useState<PendingImage | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
 
-  const fields: LessonFields = { title, description };
+  const fields: LessonFields = { title, description, courseId: targetId };
+  const moving = targetId !== courseId;
+  const target = courses.find((c) => c.id === targetId);
   const dirty = image !== null || JSON.stringify(fields) !== JSON.stringify(server);
   const draft = useDraft<LessonFields>({
     form: "lesson",
@@ -47,6 +61,7 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
     onRestore: ({ fields: f, image: i }) => {
       setTitle(f.title);
       setDescription(f.description);
+      if (f.courseId && courses.some((c) => c.id === f.courseId)) setTargetId(f.courseId);
       setImage(i);
     },
   });
@@ -54,20 +69,29 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
   function reset() {
     setTitle(server.title);
     setDescription(server.description);
+    setTargetId(courseId);
     setImage(null);
   }
 
   /**
    * Saves the details (the status stays as it is: the row's switch owns it).
    * `publish` then publishes too; if Bunny is not done, the details are still
-   * saved and the editor stays open to say so.
+   * saved and the editor stays open to say so. Moving to another course
+   * opens that course's page afterwards, where the video now is.
    */
   async function submit(publish: boolean) {
     setError("");
     setSaving(true);
     try {
       const result = await saveWithImage(image, courseId, (thumbnail) =>
-        saveLesson({ id: lesson.id, title, description, isFreePreview: lesson.isFreePreview, thumbnail }),
+        saveLesson({
+          id: lesson.id,
+          title,
+          description,
+          isFreePreview: lesson.isFreePreview,
+          thumbnail,
+          ...(moving ? { courseId: targetId } : {}),
+        }),
       );
       if (!result.ok) {
         setError(result.error);
@@ -79,9 +103,14 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
         const published = await setPublished({ kind: "lesson", id: lesson.id, status: "published" });
         if (!published.ok) {
           setError(`Saved, but not published yet: ${published.error}.`);
-          router.refresh();
+          if (moving) router.push(`/admin/content/courses/${targetId}?edit=${lesson.id}`);
+          else router.refresh();
           return;
         }
+      }
+      if (moving) {
+        router.push(`/admin/content/courses/${targetId}`);
+        return;
       }
       onDone();
       router.refresh();
@@ -130,6 +159,26 @@ function LessonEditor({ lesson, courseId, onDone }: { lesson: AdminLesson; cours
           className={fieldClass}
         />
       </Field>
+      <Field label="Topic / Course" htmlFor={`edit-course-${lesson.id}`}>
+        <select
+          id={`edit-course-${lesson.id}`}
+          value={targetId}
+          onChange={(event) => setTargetId(event.target.value)}
+          className={fieldClass}
+        >
+          {courses.map((course) => (
+            <option key={course.id} value={course.id}>
+              {course.title}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {moving && (
+        <p className="font-body text-body-sm text-on-surface-variant">
+          Saving moves this video to the end of {target?.title ?? "that course"}, with its attached resources.
+          {lesson.isFreePreview && " It will no longer be this course's free preview."}
+        </p>
+      )}
       <LessonVideoFile lessonId={lesson.id} title={lesson.title} onReplaced={() => router.refresh()} />
       <ImagePicker label="Thumbnail" current={lesson.thumbnail} pending={image} onChange={setImage} />
       {error && (
@@ -176,12 +225,15 @@ const rowAction =
  */
 export function LessonList({
   courseId,
+  courses,
   lessons,
   order,
   onMove,
   editId = null,
 }: {
   courseId: string;
+  /** Every course, for moving a video to another one. */
+  courses: CourseChoice[];
   lessons: AdminLesson[];
   /** Lesson ids in the order shown. */
   order: string[];
@@ -339,7 +391,7 @@ export function LessonList({
                   </div>
                 </div>
                 {editing === lesson.id && (
-                  <LessonEditor lesson={lesson} courseId={courseId} onDone={() => setEditing(null)} />
+                  <LessonEditor lesson={lesson} courseId={courseId} courses={courses} onDone={() => setEditing(null)} />
                 )}
               </li>
             );

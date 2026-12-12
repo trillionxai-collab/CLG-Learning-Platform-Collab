@@ -633,6 +633,36 @@ test("Save Video keeps the status and the row switch publishes and unpublishes",
   expect((await lessonByTitle("Level 1")).status).toBe("published");
 });
 
+test("a saved video can be moved to another course from Edit Video", async ({ page }) => {
+  const target = `${COURSE} Move Target`;
+  const course = await db()
+    .from("courses")
+    .insert({ slug: `test-course-move-${randomUUID().slice(0, 8)}`, title: target, topic: "Test Topic", status: "draft" })
+    .select("id")
+    .single();
+  if (course.error) throw course.error;
+  const lesson = await db()
+    .from("lessons")
+    .insert({ course_id: courseId, title: "Mover", bunny_video_id: `move-${randomUUID()}`, position: 99, duration_seconds: 60 })
+    .select("id")
+    .single();
+  if (lesson.error) throw lesson.error;
+
+  await signIn(page, ADMIN);
+  await page.goto(`/admin/content/courses/${courseId}?edit=${lesson.data.id}`);
+  await page.getByLabel("Topic / Course").selectOption({ label: target });
+  await expect(page.getByText(`Saving moves this video to the end of ${target}, with its attached resources.`)).toBeVisible();
+  await page.getByRole("button", { name: "Save Video" }).click();
+
+  await expect(page).toHaveURL(`/admin/content/courses/${course.data.id}`);
+  await expect(page.getByRole("listitem").filter({ hasText: "Mover" })).toBeVisible();
+  const { data: moved } = await db().from("lessons").select("course_id, position").eq("id", lesson.data.id).single();
+  expect(moved).toEqual({ course_id: course.data.id, position: 1 });
+  await page.goto(`/admin/content/courses/${courseId}`);
+  await expect(page.getByRole("listitem").filter({ hasText: "Mover" })).toHaveCount(0);
+  await db().from("courses").delete().eq("id", course.data.id);
+});
+
 test("an admin can play a video from the course page and the Videos tab", async ({ page }) => {
   await signIn(page, ADMIN);
   await stubPlayer(page);
