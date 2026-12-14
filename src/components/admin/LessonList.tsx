@@ -7,6 +7,7 @@ import { deleteLesson, saveLesson, setFreePreview, setPublished } from "@/app/ad
 import { Field, fieldClass, primaryButton, secondaryButton } from "@/components/admin/Field";
 import { DiscardConfirm, DraftChip, DraftNotice } from "@/components/admin/DraftNotice";
 import { ImagePicker } from "@/components/admin/ImagePicker";
+import { LessonResources } from "@/components/admin/LessonResources";
 import { LessonVideoFile } from "@/components/admin/LessonVideoFile";
 import { PublishToggle } from "@/components/admin/PublishToggle";
 import { VideoPreviewButton } from "@/components/admin/VideoPreviewButton";
@@ -341,10 +342,7 @@ export function LessonList({
                     )}
                     <VideoStateNote durationSeconds={lesson.durationSeconds} video={lesson.video} />
                     <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-                      {views} •{" "}
-                      <a href="#resources" className="hover:text-on-surface hover:underline">
-                        {lesson.attachments}
-                      </a>
+                      {views} • <LessonResources resources={lesson.resources} returnTo={coursePage} moreHref="#resources" />
                     </p>
                   </div>
                   <div className="flex w-full flex-wrap items-center gap-gutter-xs border-t border-outline-variant pt-gutter-sm md:w-auto md:shrink-0 md:flex-nowrap md:border-0 md:pt-0">

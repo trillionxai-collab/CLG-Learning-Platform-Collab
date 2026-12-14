@@ -1,7 +1,7 @@
 import "server-only";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getVideoState } from "@/lib/bunny";
-import { attachmentsLine, type VideoState } from "@/lib/content-utils";
+import type { VideoState } from "@/lib/content-utils";
 import { toPickedImage, type PickedImage } from "@/lib/image-crop";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -25,7 +25,8 @@ export type VideoRow = {
   status: Status;
   views: number;
   updatedAt: string;
-  attachments: string;
+  /** The resources attached to this video, by title. */
+  resources: LessonResource[];
 };
 
 export type CourseRow = {
@@ -95,9 +96,9 @@ export async function getContentLibrary(): Promise<ContentLibrary> {
   if (resources.error) throw new Error(`Could not load resources: ${resources.error.message}`);
   const states = await videoStates(lessons.data);
 
-  const typesByLesson = new Map<string, string[]>();
+  const byLesson = new Map<string, LessonResource[]>();
   for (const r of resources.data) {
-    if (r.lesson_id) typesByLesson.set(r.lesson_id, [...(typesByLesson.get(r.lesson_id) ?? []), r.type]);
+    if (r.lesson_id) byLesson.set(r.lesson_id, [...(byLesson.get(r.lesson_id) ?? []), { id: r.id, title: r.title, type: r.type }]);
   }
 
   return {
@@ -112,7 +113,7 @@ export async function getContentLibrary(): Promise<ContentLibrary> {
       status: l.status as Status,
       views: stats.views.get(l.id) ?? 0,
       updatedAt: l.updated_at,
-      attachments: attachmentsLine(typesByLesson.get(l.id) ?? []),
+      resources: (byLesson.get(l.id) ?? []).sort((a, b) => a.title.localeCompare(b.title)),
     })),
     courses: courses.data.map((c) => {
       const preview = c.lessons.find((l) => l.is_free_preview);
@@ -231,7 +232,8 @@ export type AdminLesson = {
   thumbnail: PickedImage | null;
   isFreePreview: boolean;
   views: number;
-  attachments: string;
+  /** The resources attached to this video, by title. */
+  resources: LessonResource[];
 };
 
 /** A resource on the course page (AD2d), with the video it is attached to. */
@@ -254,7 +256,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
       .select(
         `id, slug, title, description, topic, thumbnail_path, thumbnail_source_path, thumbnail_crop, status, updated_at,
          lessons(id, position, updated_at, title, description, status, bunny_video_id, duration_seconds, thumbnail_path, thumbnail_source_path,
-           thumbnail_crop, is_free_preview, resources(type)),
+           thumbnail_crop, is_free_preview, resources(id, title, type)),
          resources(id, title, type, status, file_name, size_bytes, lesson_id, lessons(title, position))`,
       )
       .eq("id", id)
@@ -279,7 +281,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     thumbnail: toPickedImage(l.thumbnail_path, l.thumbnail_source_path, l.thumbnail_crop),
     isFreePreview: l.is_free_preview,
     views: stats.views.get(l.id) ?? 0,
-    attachments: attachmentsLine(l.resources.map((r) => r.type)),
+    resources: [...l.resources].sort((a, b) => a.title.localeCompare(b.title)),
   }));
   const preview = lessons.find((l) => l.isFreePreview);
   // Whole-course resources first, then by video position, then by title.

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   acceptsFile,
-  attachmentsLine,
   isResourcePath,
   isThumbnailPath,
   nextFreeSlug,
@@ -52,17 +51,6 @@ describe("object paths", () => {
     expect(isResourcePath(`other/${uuid}.pdf`)).toBe(false);
     expect(isResourcePath(`standalone/${uuid}.pdf/../x`)).toBe(false);
     expect(isResourcePath(`standalone/${uuid}`)).toBe(false);
-  });
-});
-
-describe("attachmentsLine", () => {
-  it("says so when there are none", () => {
-    expect(attachmentsLine([])).toBe("No attachments yet");
-  });
-  it("counts by type, singular and plural", () => {
-    expect(attachmentsLine(["worksheet", "worksheet"])).toBe("Includes 2 PDF worksheets");
-    expect(attachmentsLine(["audio"])).toBe("Includes 1 audio guide");
-    expect(attachmentsLine(["poster", "pdf", "pdf"])).toBe("Includes 2 PDF guides, 1 PDF poster");
   });
 });
 

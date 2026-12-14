@@ -4,14 +4,8 @@ import { PublishToggle } from "@/components/admin/PublishToggle";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
 import type { ResourceRow } from "@/lib/admin-content";
+import { RESOURCE_TYPE_LABELS } from "@/lib/content-utils";
 import { formatBytes } from "@/lib/format";
-
-const TYPE_LABELS: Record<string, string> = {
-  pdf: "PDF Guide",
-  poster: "Awareness Poster",
-  worksheet: "Worksheet",
-  audio: "Audio Guide",
-};
 
 const th = "px-gutter-md py-gutter-sm text-left font-label text-label-md uppercase tracking-wide text-on-surface-variant";
 const td = "px-gutter-md py-gutter-sm align-middle";
@@ -59,7 +53,7 @@ export function ResourceTable({
                   {showCourse && r.courseTitle && ` • ${r.courseTitle}`}
                 </p>
               </td>
-              <td className={`${td} font-body text-body-md text-on-surface`}>{TYPE_LABELS[r.type] ?? r.type}</td>
+              <td className={`${td} font-body text-body-md text-on-surface`}>{RESOURCE_TYPE_LABELS[r.type] ?? r.type}</td>
               {showVideo && (
                 <td className={`${td} font-body text-body-md text-on-surface`}>{r.lessonTitle ?? "Whole course"}</td>
               )}

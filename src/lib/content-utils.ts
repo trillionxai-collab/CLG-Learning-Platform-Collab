@@ -59,23 +59,13 @@ export function acceptsFile(accept: string, file: { name: string; type: string }
   );
 }
 
-const ATTACHMENT_LABELS: Record<string, string> = {
-  pdf: "PDF guide",
-  poster: "PDF poster",
-  worksheet: "PDF worksheet",
-  audio: "audio guide",
+/** The resource type names shown to the admin. */
+export const RESOURCE_TYPE_LABELS: Record<string, string> = {
+  pdf: "PDF Guide",
+  poster: "Awareness Poster",
+  worksheet: "Worksheet",
+  audio: "Audio Guide",
 };
-const ATTACHMENT_ORDER = ["pdf", "poster", "worksheet", "audio"];
-
-/** "Includes 2 PDF worksheets, 1 audio guide", or "No attachments yet". */
-export function attachmentsLine(types: string[]): string {
-  if (types.length === 0) return "No attachments yet";
-  const parts = ATTACHMENT_ORDER.flatMap((type) => {
-    const count = types.filter((t) => t === type).length;
-    return count > 0 ? [`${count} ${ATTACHMENT_LABELS[type]}${count === 1 ? "" : "s"}`] : [];
-  });
-  return `Includes ${parts.join(", ")}`;
-}
 
 /** A clock with two-digit minutes: 200 -> "03:20". */
 export function formatClockPadded(seconds: number): string {

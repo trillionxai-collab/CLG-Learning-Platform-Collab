@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CourseFormButton } from "@/components/admin/CourseForm";
 import { DraftChip } from "@/components/admin/DraftNotice";
+import { LessonResources } from "@/components/admin/LessonResources";
 import { PublishToggle } from "@/components/admin/PublishToggle";
 import { newResourceDraftId } from "@/lib/drafts";
 import { ResourceTable } from "@/components/admin/ResourceTable";
@@ -123,7 +124,9 @@ function VideosTab({ videos, q, status }: { videos: VideoRow[]; q: string; statu
                     </span>
                     <div className="min-w-0">
                       <p className="font-title text-title-sm text-on-surface">{v.title}</p>
-                      <p className="font-body text-body-sm text-on-surface-variant">{v.attachments}</p>
+                      <p className="font-body text-body-sm text-on-surface-variant">
+                        <LessonResources resources={v.resources} returnTo="/admin/content" moreHref="/admin/content?tab=resources" />
+                      </p>
                       <VideoStateNote durationSeconds={v.durationSeconds} video={v.video} />
                     </div>
                   </div>

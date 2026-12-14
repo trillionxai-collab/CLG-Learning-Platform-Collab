@@ -515,6 +515,37 @@ test("a 1 MB PDF resource assigned to the course shows in the learner's Resource
   await expect(learnerPage.getByRole("list", { name: "Resources" })).toContainText("Small Worksheet");
 });
 
+test("a video row names its resources and each opens its Edit page", async ({ page }) => {
+  const lesson = await lessonByTitle("Level 1");
+  const rows = ["Breathing Sheet", "Calm Poster", "Sleep Audio"].map((title, i) => ({
+    course_id: courseId,
+    lesson_id: lesson.id,
+    title,
+    type: ["worksheet", "poster", "audio"][i],
+    file_path: `${courseId}/row-test-${i}.png`,
+    file_name: `row-test-${i}.png`,
+    size_bytes: 100,
+  }));
+  const { data: added, error } = await db().from("resources").insert(rows).select("id");
+  if (error) throw error;
+  try {
+    await signIn(page, ADMIN);
+    await page.goto(`/admin/content/courses/${courseId}`);
+    const row = page.getByRole("listitem").filter({ hasText: "Level 1" });
+    // Two by name and type (A to Z), the rest as "+1 more"; no "PDF" guess for a .png.
+    await expect(row).toContainText("Breathing Sheet(Worksheet)");
+    await expect(row).toContainText("Calm Poster(Awareness Poster)");
+    await expect(row).not.toContainText("Sleep Audio");
+    await expect(row.getByRole("link", { name: "+1 more" })).toHaveAttribute("href", "#resources");
+
+    await row.getByRole("link", { name: /Breathing Sheet/ }).click();
+    await expect(page.getByLabel("Resource Title")).toHaveValue("Breathing Sheet");
+    expect(new URL(page.url()).searchParams.get("returnTo")).toBe(`/admin/content/courses/${courseId}`);
+  } finally {
+    await db().from("resources").delete().in("id", added!.map((r) => r.id));
+  }
+});
+
 test("a 20 MB PDF goes through the resumable upload and shows too", async ({ page }) => {
   await signIn(page, ADMIN);
   const resumable = page.waitForRequest((r) => r.url().includes("/storage/v1/upload/resumable"));
