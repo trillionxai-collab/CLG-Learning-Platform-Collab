@@ -17,6 +17,7 @@ type RazorpayOptions = {
   currency: string;
   name: string;
   description: string;
+  image: string;
   order_id: string;
   prefill: { name: string; email: string; contact: string };
   theme: { color: string };
@@ -54,6 +55,7 @@ export function PayButton({ name, email, phone }: { name: string; email: string;
         currency: "INR",
         name: "Cannalogic",
         description: "All-Access Pass",
+        image: `${window.location.origin}/logo-checkout.png`,
         order_id: order.orderId,
         prefill: { name, email, contact: phone },
         theme: { color: "#126845" },
