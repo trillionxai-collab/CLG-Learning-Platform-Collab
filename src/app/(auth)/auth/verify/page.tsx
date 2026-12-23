@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { AuthShell } from "@/components/auth/AuthShell";
 import { formatIndianMobile } from "@/lib/phone";
 import { VerifyForm } from "./VerifyForm";
 
@@ -12,5 +13,9 @@ export default async function VerifyPage({ searchParams }: PageProps<"/auth/veri
   const { email, wa } = await searchParams;
   const phone = (await cookies()).get("signup_phone")?.value;
   if (typeof email !== "string" || !email || !phone) redirect("/auth?tab=signup");
-  return <VerifyForm email={email} phone={formatIndianMobile(phone)} whatsappSent={wa !== "failed"} />;
+  return (
+    <AuthShell>
+      <VerifyForm email={email} phone={formatIndianMobile(phone)} whatsappSent={wa !== "failed"} />
+    </AuthShell>
+  );
 }

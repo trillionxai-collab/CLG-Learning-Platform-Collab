@@ -32,6 +32,14 @@
   --color-error-container: #fee2e2;
   --color-on-error-container: #7f1d1d;
 
+  /* Sign-in screen (Stitch "Sign In Variant B"): warm cream and forest green */
+  --color-cream: #faf9ed;
+  --color-cream-card: #faf8f2;
+  --color-cream-track: #f2efe3;
+  --color-cream-line: #e2ddd0;
+  --color-forest: #0b5633;
+  --color-ink: #1a2b24;
+
   /* Stitch: sm 4, DEFAULT 8, md 12, lg 16, xl 20, full pill */
   --radius-sm: 4px;
   --radius: 8px;
