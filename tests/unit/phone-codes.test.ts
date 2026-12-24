@@ -15,7 +15,6 @@ const {
   checkPhoneCode,
   clearPhoneCode,
   hasPhoneCode,
-  isPhoneVerified,
   readPhoneChange,
   sendPhoneCode,
   signPhoneChange,
@@ -121,14 +120,12 @@ describe("sendPhoneCode", () => {
   });
 });
 
-describe("checkPhoneCode and isPhoneVerified", () => {
-  it("accepts the sent code once and marks the phone verified", async () => {
+describe("checkPhoneCode", () => {
+  it("accepts the sent code once", async () => {
     const phone = newPhone();
     const otp = await sendAndRead(phone);
 
-    expect(await isPhoneVerified(phone)).toBe(false);
     expect(await checkPhoneCode(phone, otp)).toBe("ok");
-    expect(await isPhoneVerified(phone)).toBe(true);
     expect(await checkPhoneCode(phone, otp)).toBe("expired");
   });
 
@@ -137,18 +134,6 @@ describe("checkPhoneCode and isPhoneVerified", () => {
     const otp = await sendAndRead(phone);
     const wrong = otp === "0000" ? "1111" : "0000";
     expect(await checkPhoneCode(phone, wrong)).toBe("wrong");
-    expect(await isPhoneVerified(phone)).toBe(false);
-  });
-
-  it("does not count a verification older than 30 minutes", async () => {
-    const phone = newPhone();
-    const otp = await sendAndRead(phone);
-    expect(await checkPhoneCode(phone, otp)).toBe("ok");
-    await db
-      .from("phone_codes")
-      .update({ verified_at: new Date(Date.now() - 31 * 60 * 1000).toISOString() })
-      .eq("phone", phone);
-    expect(await isPhoneVerified(phone)).toBe(false);
   });
 
   it("clearPhoneCode removes the phone's code", async () => {
@@ -156,7 +141,6 @@ describe("checkPhoneCode and isPhoneVerified", () => {
     const otp = await sendAndRead(phone);
     expect(await checkPhoneCode(phone, otp)).toBe("ok");
     await clearPhoneCode(phone);
-    expect(await isPhoneVerified(phone)).toBe(false);
     expect(await hasPhoneCode(phone)).toBe(false);
   });
 

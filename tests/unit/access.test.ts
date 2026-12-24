@@ -71,6 +71,15 @@ describe("getViewer", () => {
     expect(viewer.avatarUrl).toBeNull();
   });
 
+  it("emailVerified is true only when the profile has an email_verified_at", async () => {
+    const { getViewer } = await import("@/lib/access");
+    const row = { full_name: "T", email: "l@test.local", role: "learner", avatar_path: null };
+    profileResult = { data: { ...row, email_verified_at: null }, error: null };
+    expect((await getViewer()).emailVerified).toBe(false);
+    profileResult = { data: { ...row, email_verified_at: "2026-12-01T00:00:00Z" }, error: null };
+    expect((await getViewer()).emailVerified).toBe(true);
+  });
+
   it("takes hasAccess from has_platform_access()", async () => {
     access = { data: true, error: null };
     const { getViewer } = await import("@/lib/access");

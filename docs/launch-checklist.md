@@ -9,21 +9,19 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Site URL set to `https://learn.cannalogic.in`
 - [ ] Storage, Settings: global file size limit 1 GB (local `supabase/config.toml` already has `1GiB`; the hosted project has its own setting)
 - [ ] Auth, Hooks: enable the custom access token hook, `public.custom_access_token_hook`
-- [ ] Auth, Bot and Abuse Protection: enable CAPTCHA with Turnstile and enter the Turnstile secret key
 - [x] Custom SMTP on: Hostinger mailbox `noreply@cannalogic.in`, host `smtp.hostinger.com` (without it, Supabase only emails org team members and the templates cannot be edited)
 - [ ] Email rate limit raised above the default 30/hour (Auth, Rate Limits)
 - [ ] The "Magic link or OTP", "Confirm sign up" and "Change email address" templates show only `{{ .Token }}` (local copy: `supabase/templates/code.html`; hosted templates are set in the dashboard)
 - [ ] Email provider on; phone provider off until SMS is set up
-- [ ] Auth, Sign In / Providers, Email: **Confirm email is ON**. If it is off, anyone with the anon key can call `signUp({ email, password })` and get a session for an address they do not control, skipping the email code step (0c)
+- [ ] Auth, Sign In / Providers, Email: **Allow new users to sign up is OFF**. Accounts are created only by the server, after the WhatsApp code; with it on, anyone with the anon key could create accounts through Supabase directly. Turn it off only **after** the single-page sign-up is deployed (the old sign-up pages need it on)
 - [ ] Auth, Email: OTP length is **6** and OTP expiry is **3600** seconds (the UI accepts exactly 6 digits and the email template says the code expires in 1 hour)
 - [ ] Asymmetric JWT signing keys enabled, so `getClaims` verifies tokens locally instead of calling the auth server (confirm where this lives in the dashboard: Project Settings, JWT Keys)
-- [ ] First admin made, with no email code: Authentication, Users, Add user, Create new user (email + password, **Auto Confirm User** ticked). Then in the SQL editor: `update profiles set role = 'admin', full_name = 'Admin', signup_completed_at = now() where email = lower('…');` (without `signup_completed_at` the app sends them to the sign-up form). They sign in with that email and password. For an existing account, the role reaches the token at its next refresh, so sign out and in again.
+- [ ] First admin made, with no email code: Authentication, Users, Add user, Create new user (email + password, **Auto Confirm User** ticked). Then in the SQL editor: `update profiles set role = 'admin', full_name = 'Admin', signup_completed_at = now(), email_verified_at = now() where email = lower('…');` (without `signup_completed_at` the app sends them to the sign-up form). They sign in with that email and password. For an existing account, the role reaches the token at its next refresh, so sign out and in again.
 
-## Cloudflare Turnstile
+## Sign-up abuse
 
-- [ ] Widget created for `learn.cannalogic.in`
-- [ ] Site key set as `NEXT_PUBLIC_TURNSTILE_SITE_KEY` in Vercel
-- [ ] Secret key set in Supabase (Auth, Bot and Abuse Protection)
+- [ ] (Later; the user said no rate limit for now, 2026-12-24.) Decide a rate limit on the sign-up request in the Vercel firewall. WhatsApp sends have no captcha, and the only other limit is 10 codes a day per number. Check that the Vercel plan allows a rate-limit rule.
+- [ ] Every existing production profile has `email_verified_at` set (the migration `20261223000000_email_verified` backfills them); check with `select count(*) from profiles where email_verified_at is null;`
 
 ## Email (Hostinger)
 

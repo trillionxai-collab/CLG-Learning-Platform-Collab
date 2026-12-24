@@ -272,6 +272,7 @@ export type Database = {
           avatar_path: string | null
           created_at: string
           email: string
+          email_verified_at: string | null
           full_name: string | null
           id: string
           lesson_reminders: boolean
@@ -283,6 +284,7 @@ export type Database = {
           avatar_path?: string | null
           created_at?: string
           email: string
+          email_verified_at?: string | null
           full_name?: string | null
           id: string
           lesson_reminders?: boolean
@@ -294,6 +296,7 @@ export type Database = {
           avatar_path?: string | null
           created_at?: string
           email?: string
+          email_verified_at?: string | null
           full_name?: string | null
           id?: string
           lesson_reminders?: boolean

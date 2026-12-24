@@ -3,6 +3,7 @@ import Link from "next/link";
 import { signOut } from "@/app/(auth)/actions";
 import { EditProfile } from "@/components/profile/EditProfile";
 import { PurchaseHistory } from "@/components/profile/PurchaseHistory";
+import { VerifyEmail } from "@/components/profile/VerifyEmail";
 import { Icon } from "@/components/ui/Icon";
 import { getViewer } from "@/lib/access";
 import { formatLearned, formatMonthYear } from "@/lib/format";
@@ -45,6 +46,13 @@ export default async function ProfilePage() {
               <dt className="font-body text-body-sm text-on-surface-variant">Email</dt>
               <dd className="truncate font-body text-body-md text-on-surface">{viewer.email}</dd>
             </div>
+            {viewer.emailVerified ? (
+              <span className="shrink-0 rounded-full bg-success-container px-gutter-xs py-0.5 font-label text-label-sm text-on-success-container">
+                Verified
+              </span>
+            ) : (
+              <VerifyEmail email={viewer.email} />
+            )}
           </div>
           <div className="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm">
             <Icon name="smartphone" className="text-title-md text-on-surface-variant" />
@@ -71,6 +79,7 @@ export default async function ProfilePage() {
             userId={viewer.userId}
             fullName={viewer.fullName}
             email={viewer.email}
+            emailVerified={viewer.emailVerified}
             phone={viewer.phone}
             avatarUrl={viewer.avatarUrl}
           />

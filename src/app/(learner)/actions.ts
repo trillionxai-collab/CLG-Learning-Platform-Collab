@@ -122,6 +122,7 @@ const MSG = {
   invalidEmail: "Enter a valid email address.",
   sameEmail: "That is already your email address.",
   emailTaken: "This email is already registered.",
+  alreadyVerified: "Your email is already verified.",
   badCode: "That code is wrong or has expired.",
   rateLimited: "Too many attempts. Please wait a minute and try again.",
   invalidAvatar: "That photo could not be used. Please try another.",
@@ -135,7 +136,6 @@ const MSG = {
   phoneChangeExpired: "Your mobile change has expired. Please start again.",
   passwordRequired: "Enter your current password to change your mobile number.",
   wrongPassword: "Incorrect password.",
-  captcha: "Please complete the security check and try again.",
   generic: "Something went wrong. Please try again.",
 } as const;
 
@@ -244,11 +244,18 @@ export async function setAvatar(input: { path: string }): Promise<ActionResult> 
 // ---------------------------------------------------------------------------
 
 /**
- * Starts an email change: Supabase emails a code to the new address and, with
- * "secure email change", to the current one too. Checked locally: the code
- * for either address finishes the change on its own (see `verifyEmailChange`).
+ * Starts an email change. The server decides the branch from
+ * `profiles.email_verified_at`, never from the client:
+ * - Verified email: Supabase emails a code to the new address and, with
+ *   "secure email change", to the current one too (see `verifyEmailChange`).
+ * - Unverified email (often a typo from sign-up): there is nothing to protect,
+ *   so the address changes at once, with no code and no password, and stays
+ *   unverified (`complete: true`). The user can then verify it.
+ * Both refuse an address that belongs to another account.
  */
-export async function startEmailChange(input: { newEmail: string }): Promise<ActionResult> {
+export async function startEmailChange(
+  input: { newEmail: string },
+): Promise<{ ok: true; complete?: true } | { ok: false; error: string }> {
   const { userId } = await getUserAccess();
   const newEmail = typeof input.newEmail === "string" ? input.newEmail.trim().toLowerCase() : "";
   if (!z.email().safeParse(newEmail).success) return fail(MSG.invalidEmail);
@@ -257,10 +264,20 @@ export async function startEmailChange(input: { newEmail: string }): Promise<Act
   const { data } = await supabase.auth.getClaims();
   if (data?.claims?.email?.toLowerCase() === newEmail) return fail(MSG.sameEmail);
 
-  // Fail closed: a failed lookup must not look like "address is free".
-  const taken = await createAdminClient().from("profiles").select("id").eq("email", newEmail).maybeSingle();
+  // Fail closed: a failed lookup must not look like "unverified" or "address is free".
+  const admin = createAdminClient();
+  const own = await admin.from("profiles").select("email_verified_at").eq("id", userId).maybeSingle();
+  if (own.error || !own.data) return fail(MSG.generic);
+  const taken = await admin.from("profiles").select("id").eq("email", newEmail).maybeSingle();
   if (taken.error) return fail(MSG.generic);
   if (taken.data && taken.data.id !== userId) return fail(MSG.emailTaken);
+
+  if (!own.data.email_verified_at) {
+    const { error } = await admin.auth.admin.updateUserById(userId, { email: newEmail, email_confirm: true });
+    if (error) return fail(error.code === "email_exists" ? MSG.emailTaken : MSG.generic);
+    refreshProfile();
+    return { ok: true, complete: true };
+  }
 
   const { error } = await supabase.auth.updateUser({ email: newEmail });
   if (error) {
@@ -268,6 +285,64 @@ export async function startEmailChange(input: { newEmail: string }): Promise<Act
     if (error.code?.startsWith("over_") || error.status === 429) return fail(MSG.rateLimited);
     return fail(MSG.generic);
   }
+  return { ok: true };
+}
+
+/** Sends a 6-digit code to the profile's email so the user can verify it. */
+export async function startEmailVerification(): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const profile = await createAdminClient()
+    .from("profiles")
+    .select("email, email_verified_at")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profile.error || !profile.data) return fail(MSG.generic);
+  if (profile.data.email_verified_at) return fail(MSG.alreadyVerified);
+
+  const supabase = await createServerClient();
+  const { error } = await supabase.auth.signInWithOtp({
+    email: profile.data.email,
+    options: { shouldCreateUser: false },
+  });
+  if (error) {
+    if (error.code?.startsWith("over_") || error.status === 429) return fail(MSG.rateLimited);
+    return fail(MSG.generic);
+  }
+  return { ok: true };
+}
+
+/**
+ * Checks the code and marks the email verified. It only counts when the code
+ * proved the profile's current email for this same user, and the write is
+ * limited to the row that still has that email.
+ */
+export async function verifyEmailCode(input: { token: string }): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const token = typeof input.token === "string" ? input.token.trim() : "";
+  if (!EMAIL_CODE.test(token)) return fail(MSG.badCode);
+
+  const admin = createAdminClient();
+  const profile = await admin.from("profiles").select("email, email_verified_at").eq("id", userId).maybeSingle();
+  if (profile.error || !profile.data) return fail(MSG.generic);
+  if (profile.data.email_verified_at) return { ok: true };
+
+  const supabase = await createServerClient();
+  const { data, error } = await supabase.auth.verifyOtp({ email: profile.data.email, token, type: "email" });
+  if (error || !data.user) {
+    if (error?.code?.startsWith("over_") || error?.status === 429) return fail(MSG.rateLimited);
+    return fail(MSG.badCode);
+  }
+  if (data.user.id !== userId || data.user.email?.toLowerCase() !== profile.data.email.toLowerCase()) {
+    return fail(MSG.badCode);
+  }
+
+  const saved = await admin
+    .from("profiles")
+    .update({ email_verified_at: new Date().toISOString() })
+    .eq("id", userId)
+    .eq("email", profile.data.email);
+  if (saved.error) return fail(MSG.generic);
+  refreshProfile();
   return { ok: true };
 }
 
@@ -283,7 +358,7 @@ export async function verifyEmailChange(input: {
   email: string;
   token: string;
 }): Promise<{ ok: true; complete: boolean } | { ok: false; error: string }> {
-  await getUserAccess();
+  const { userId } = await getUserAccess();
   const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
   const token = typeof input.token === "string" ? input.token.trim() : "";
   if (!EMAIL_CODE.test(token)) return fail(MSG.badCode);
@@ -302,7 +377,16 @@ export async function verifyEmailChange(input: {
     return fail(MSG.badCode);
   }
   const complete = !data.user.new_email;
-  if (complete) refreshProfile();
+  if (complete) {
+    // The new address was proved by a code, so it counts as verified. If this
+    // write fails the email just stays "unverified", which is the safe side.
+    const marked = await createAdminClient()
+      .from("profiles")
+      .update({ email_verified_at: new Date().toISOString() })
+      .eq("id", userId);
+    if (marked.error) console.error(marked.error);
+    refreshProfile();
+  }
   return { ok: true, complete };
 }
 
@@ -315,8 +399,7 @@ const PHONE_CHANGE_MAX_AGE = 15 * 60; // seconds
 
 /**
  * Sends a WhatsApp code to a new mobile number. The mobile signs in and resets
- * the password, so this needs the current password (and the captcha, when
- * on): a borrowed session alone cannot move the account to another number.
+ * the password, so this needs the current password: a borrowed session alone cannot move the account to another number.
  * Refuses the learner's own number and one registered to someone else before
  * anything is sent. The number goes in a signed cookie, so
  * `verifyPhoneChange` only checks codes for a change this user started.
@@ -324,7 +407,6 @@ const PHONE_CHANGE_MAX_AGE = 15 * 60; // seconds
 export async function startPhoneChange(input: {
   phone: string;
   password: string;
-  captchaToken?: string;
 }): Promise<ActionResult> {
   const { userId } = await getUserAccess();
   const phone = normalizeIndianMobile(typeof input.phone === "string" ? input.phone : "");
@@ -341,9 +423,8 @@ export async function startPhoneChange(input: {
     const { data } = await (await createServerClient()).auth.getClaims();
     const email = data?.claims?.email;
     if (!email) return fail(MSG.generic);
-    const checked = await checkPassword(email, password, input.captchaToken);
+    const checked = await checkPassword(email, password);
     if (checked === "wrong") return fail(MSG.wrongPassword);
-    if (checked === "captcha") return fail(MSG.captcha);
     if (checked === "limited") return fail(MSG.rateLimited);
 
     (await cookies()).set(PHONE_CHANGE_COOKIE, signPhoneChange(userId, phone), {

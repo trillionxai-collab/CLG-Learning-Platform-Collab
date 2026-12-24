@@ -2,14 +2,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The auth actions must fail closed: a failed service-role lookup returns the
- * generic error and never sends a code or signs anyone in. Supabase, cookies
+ * generic error and never sends a code or creates anyone. Supabase, cookies
  * and redirect are faked; the actions themselves are real.
  */
 
 const GENERIC = "Something went wrong. Please try again.";
+const WRONG_CODE = "That code is wrong or has expired.";
+const MOBILE_TAKEN = "This mobile number is already registered. Sign in instead.";
+const EMAIL_TAKEN = "This email is already registered. Sign in instead.";
+const SIGN_IN_AGAIN = "Your account is ready, but we couldn't sign you in. Please sign in.";
 
-// Result of every `.maybeSingle()` on the admin client, set per test.
-let lookup: { data: unknown; error: unknown };
+type Row = { data: unknown; error: unknown };
+
+// Result of every `.maybeSingle()` on the admin client, set per test. A test
+// that needs different answers in turn (mobile owner, then email owner)
+// fills `lookups`; each call takes the first one, then falls back to `lookup`.
+let lookup: Row;
+let lookups: Row[];
+let updateError: unknown;
+const updates: Record<string, unknown>[] = [];
+const eqs: [string, unknown][] = [];
 
 const admin = {
   auth: {
@@ -18,15 +30,25 @@ const admin = {
         data: { properties: { hashed_token: "hashed-token" } },
         error: null as unknown,
       })),
+      createUser: vi.fn<(attrs: unknown) => Promise<{ data: { user: { id: string } | null }; error: unknown }>>(
+        async () => ({ data: { user: { id: "new-user" } }, error: null }),
+      ),
+      deleteUser: vi.fn<(id: string) => Promise<{ error: unknown }>>(async () => ({ error: null })),
     },
   },
   from: vi.fn(() => {
     const builder = {
       select: () => builder,
-      eq: () => builder,
-      update: () => builder,
-      maybeSingle: async () => lookup,
-      then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+      eq: (column: string, value: unknown) => {
+        eqs.push([column, value]);
+        return builder;
+      },
+      update: (values: Record<string, unknown>) => {
+        updates.push(values);
+        return builder;
+      },
+      maybeSingle: async () => lookups.shift() ?? lookup,
+      then: (resolve: (v: unknown) => void) => resolve({ error: updateError }),
     };
     return builder;
   }),
@@ -39,8 +61,6 @@ const auth = {
     data: { claims: { sub: "user-1", signup_complete: false } },
     error: null,
   })),
-  updateUser: vi.fn(async () => ({ error: null })),
-  refreshSession: vi.fn(async () => ({ error: null as unknown })),
   signOut: vi.fn(async () => ({ error: null })),
   verifyOtp: vi.fn(async () => ({ error: null as unknown })),
 };
@@ -49,22 +69,13 @@ const phoneCodes = {
   sendPhoneCode: vi.fn(async () => "sent"),
   checkPhoneCode: vi.fn(async () => "ok"),
   hasPhoneCode: vi.fn(async () => true),
-  isPhoneVerified: vi.fn(async () => true),
   clearPhoneCode: vi.fn(async () => {}),
-};
-
-const cookieStore = {
-  get: vi.fn((name: string) =>
-    name === "signup_phone" ? { name, value: "+919812345678" } : undefined,
-  ),
-  set: vi.fn(),
-  delete: vi.fn(),
 };
 
 vi.mock("@/lib/phone-codes", () => phoneCodes);
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ auth }) }));
-vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }) }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((to: string) => {
     throw new Error(`REDIRECT ${to}`);
@@ -73,30 +84,21 @@ vi.mock("next/navigation", () => ({
 
 const actions = await import("@/app/(auth)/actions");
 
-const failedLookup = { data: null, error: { message: "network down", code: "PGRST000" } };
+const failedLookup: Row = { data: null, error: { message: "network down", code: "PGRST000" } };
+const noProfile: Row = { data: null, error: null };
+const completedProfile: Row = { data: { id: "u-1", signup_completed_at: "2026-12-01" }, error: null };
+const staleProfile: Row = { data: { id: "stale-1", signup_completed_at: null }, error: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
   lookup = failedLookup;
+  lookups = [];
+  updateError = null;
+  updates.length = 0;
+  eqs.length = 0;
 });
 
 describe("a failed profile lookup fails closed", () => {
-  it("startSignup sends no code and sets no cookie", async () => {
-    const result = await actions.startSignup({
-      phone: "98123 45678",
-      email: "someone@test.local",
-    });
-    expect(result).toEqual({ ok: false, error: GENERIC });
-    expect(auth.signInWithOtp).not.toHaveBeenCalled();
-    expect(cookieStore.set).not.toHaveBeenCalled();
-  });
-
-  it("resendCode sends no code", async () => {
-    const result = await actions.resendCode({ email: "someone@test.local" });
-    expect(result).toEqual({ ok: false, error: GENERIC });
-    expect(auth.signInWithOtp).not.toHaveBeenCalled();
-  });
-
   it("startPasswordReset does not claim the account is missing", async () => {
     const result = await actions.startPasswordReset({ identifier: "someone@test.local" });
     expect(result).toEqual({ ok: false, error: GENERIC });
@@ -114,101 +116,224 @@ describe("a failed profile lookup fails closed", () => {
     expect(result).toEqual({ ok: false, error: GENERIC });
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
   });
-});
 
-describe("completeSignup when the session refresh fails", () => {
-  it("signs out locally and asks the user to sign in, instead of redirecting", async () => {
-    auth.refreshSession.mockResolvedValueOnce({ error: { message: "refresh failed" } });
-    const result = await actions.completeSignup({
-      fullName: "Test Learner",
-      password: "password123",
+  it("startSignup sends no code", async () => {
+    const result = await actions.startSignup({
+      fullName: "Asha",
+      phone: "98123 45678",
+      email: "someone@test.local",
     });
-    expect(result).toEqual({
-      ok: false,
-      error: "Your account is ready, but we couldn't sign you in. Please sign in.",
-    });
-    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
-  });
-
-  it("redirects to Discover when the refresh succeeds", async () => {
-    await expect(
-      actions.completeSignup({ fullName: "Test Learner", password: "password123" }),
-    ).rejects.toThrow("REDIRECT /");
-    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: false, error: GENERIC });
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
   });
 });
 
-const noProfile = { data: null, error: null };
+describe("signIn", () => {
+  it("an account without a finished sign-up is signed out and told the usual wrong-credentials message", async () => {
+    const result = await actions.signIn({ identifier: "old@test.local", password: "password123" });
+    expect(result).toEqual({ ok: false, error: "Incorrect email/mobile or password." });
+    expect(auth.signOut).toHaveBeenCalled();
+  });
+});
 
-describe("sign-up WhatsApp code", () => {
-  it("startSignup sends the WhatsApp code to the mobile after the email code", async () => {
-    lookup = noProfile;
-    const result = await actions.startSignup({ phone: "98123 45678", email: "new@test.local" });
-    expect(result).toEqual({ ok: true, whatsappSent: true });
-    expect(auth.signInWithOtp).toHaveBeenCalled();
+describe("startSignup", () => {
+  const input = { fullName: "Asha Rao", phone: "98123 45678", email: "asha@test.local" };
+
+  it("sends the WhatsApp code and nothing else when both are free", async () => {
+    lookups = [noProfile, noProfile];
+    expect(await actions.startSignup(input)).toEqual({ ok: true, whatsappSent: true });
     expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith("+919812345678");
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+    expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
   });
 
-  it("startSignup sends no WhatsApp code when the email code fails", async () => {
-    lookup = noProfile;
-    auth.signInWithOtp.mockResolvedValueOnce({ error: { status: 429 } } as never);
-    const result = await actions.startSignup({ phone: "98123 45678", email: "new@test.local" });
+  it("refuses a registered mobile and sends no code", async () => {
+    lookups = [completedProfile];
+    expect(await actions.startSignup(input)).toEqual({ ok: false, error: MOBILE_TAKEN });
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it("refuses an email on a finished account and sends no code", async () => {
+    lookups = [noProfile, completedProfile];
+    expect(await actions.startSignup(input)).toEqual({ ok: false, error: EMAIL_TAKEN });
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it("allows an email held only by an unfinished old sign-up", async () => {
+    lookups = [noProfile, staleProfile];
+    expect(await actions.startSignup(input)).toEqual({ ok: true, whatsappSent: true });
+  });
+
+  it("looks the email up in lower case with the spaces trimmed", async () => {
+    lookups = [noProfile, noProfile];
+    await actions.startSignup({ ...input, email: "  Asha@Test.LOCAL " });
+    expect(eqs).toContainEqual(["email", "asha@test.local"]);
+  });
+
+  it("goes on when WhatsApp fails, and says so", async () => {
+    lookups = [noProfile, noProfile];
+    phoneCodes.sendPhoneCode.mockResolvedValueOnce("failed");
+    expect(await actions.startSignup(input)).toEqual({ ok: true, whatsappSent: false });
+  });
+
+  it("counts a code still in its 60-second wait as sent", async () => {
+    lookups = [noProfile, noProfile];
+    phoneCodes.sendPhoneCode.mockResolvedValueOnce("cooldown");
+    expect(await actions.startSignup(input)).toEqual({ ok: true, whatsappSent: true });
+  });
+
+  it("stops when the number has had its daily limit of codes", async () => {
+    lookups = [noProfile, noProfile];
+    phoneCodes.sendPhoneCode.mockResolvedValueOnce("limit");
+    expect(await actions.startSignup(input)).toEqual({
+      ok: false,
+      error: "Too many codes for this number today. Please try again tomorrow.",
+    });
+  });
+
+  it("rejects an empty name, a bad email and a bad mobile before any lookup", async () => {
+    expect((await actions.startSignup({ ...input, fullName: "  " })).ok).toBe(false);
+    expect((await actions.startSignup({ ...input, email: "nope" })).ok).toBe(false);
+    expect((await actions.startSignup({ ...input, phone: "123" })).ok).toBe(false);
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+});
+
+describe("resendPhoneCode", () => {
+  it("sends nothing for a mobile that never got a first code", async () => {
+    phoneCodes.hasPhoneCode.mockResolvedValueOnce(false);
+    const result = await actions.resendPhoneCode({ phone: "98123 45678" });
     expect(result.ok).toBe(false);
     expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
   });
 
-  it("startSignup still goes on when WhatsApp fails, and says so", async () => {
-    lookup = noProfile;
-    phoneCodes.sendPhoneCode.mockResolvedValueOnce("failed");
-    const result = await actions.startSignup({ phone: "98123 45678", email: "new@test.local" });
-    expect(result).toEqual({ ok: true, whatsappSent: false });
-  });
-
-  it("resendPhoneCode sends nothing for a mobile that never got a code", async () => {
-    phoneCodes.hasPhoneCode.mockResolvedValueOnce(false);
-    const result = await actions.resendPhoneCode();
-    expect(result).toEqual({
-      ok: false,
-      error: "Your sign-up session has expired. Please sign up again.",
-    });
-    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
-  });
-
-  it("resendPhoneCode resends to the sign-up mobile", async () => {
-    expect(await actions.resendPhoneCode()).toEqual({ ok: true });
+  it("resends to the mobile it is given", async () => {
+    expect(await actions.resendPhoneCode({ phone: "98123 45678" })).toEqual({ ok: true });
     expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith("+919812345678");
   });
 
-  it("verifyPhoneOtp checks the code for the sign-up mobile", async () => {
-    expect(await actions.verifyPhoneOtp({ code: "1234" })).toEqual({ ok: true });
-    expect(phoneCodes.checkPhoneCode).toHaveBeenCalledWith("+919812345678", "1234");
+  it("rejects a bad mobile", async () => {
+    expect((await actions.resendPhoneCode({ phone: "123" })).ok).toBe(false);
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+  });
+});
+
+describe("completeSignup", () => {
+  const input = {
+    fullName: "Asha Rao",
+    email: "  Asha@Test.LOCAL ",
+    password: "password123",
+    phone: "98123 45678",
+    code: "1234",
+  };
+
+  it("creates the account, finishes the profile, clears the code, signs in and goes to Discover", async () => {
+    lookups = [noProfile, noProfile];
+    await expect(actions.completeSignup(input)).rejects.toThrow("REDIRECT /");
+    expect(admin.auth.admin.createUser).toHaveBeenCalledWith({
+      email: "asha@test.local",
+      password: "password123",
+      email_confirm: true,
+    });
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ full_name: "Asha Rao", phone: "+919812345678" });
+    expect(typeof updates[0].signup_completed_at).toBe("string");
+    expect(updates[0]).not.toHaveProperty("email_verified_at");
+    expect(phoneCodes.clearPhoneCode).toHaveBeenCalledWith("+919812345678");
+    expect(admin.auth.admin.generateLink).toHaveBeenCalledWith({ type: "magiclink", email: "asha@test.local" });
+    expect(auth.verifyOtp).toHaveBeenCalledWith({ token_hash: "hashed-token", type: "magiclink" });
   });
 
-  it("verifyPhoneOtp: wrong code and locked phone", async () => {
+  it("checks the mobile and email are free before it uses the code", async () => {
+    lookups = [completedProfile];
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: MOBILE_TAKEN });
+    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
+    lookups = [noProfile, completedProfile];
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: EMAIL_TAKEN });
+    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
+    expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
+  });
+
+  it("creates nobody for a wrong or locked code", async () => {
+    lookups = [noProfile, noProfile];
     phoneCodes.checkPhoneCode.mockResolvedValueOnce("wrong");
-    expect(await actions.verifyPhoneOtp({ code: "0000" })).toEqual({
-      ok: false,
-      error: "That code is wrong or has expired.",
-    });
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: WRONG_CODE });
+    lookups = [noProfile, noProfile];
     phoneCodes.checkPhoneCode.mockResolvedValueOnce("locked");
-    expect(await actions.verifyPhoneOtp({ code: "0000" })).toEqual({
+    expect(await actions.completeSignup(input)).toEqual({
       ok: false,
       error: "Too many wrong codes. Please try again tomorrow.",
     });
+    expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
   });
 
-  it("completeSignup refuses a mobile that wasn't verified", async () => {
-    phoneCodes.isPhoneVerified.mockResolvedValueOnce(false);
-    const result = await actions.completeSignup({ fullName: "Test", password: "password123" });
-    expect(result).toEqual({ ok: false, error: "Verify your mobile number first." });
-    expect(auth.updateUser).not.toHaveBeenCalled();
+  it("deletes an unfinished old account with the same email before creating the new one", async () => {
+    lookups = [noProfile, staleProfile];
+    await expect(actions.completeSignup(input)).rejects.toThrow("REDIRECT /");
+    expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith("stale-1");
+    expect(admin.auth.admin.deleteUser.mock.invocationCallOrder[0]).toBeLessThan(
+      admin.auth.admin.createUser.mock.invocationCallOrder[0],
+    );
   });
 
-  it("completeSignup clears the used WhatsApp code", async () => {
-    await expect(
-      actions.completeSignup({ fullName: "Test", password: "password123" }),
-    ).rejects.toThrow("REDIRECT /");
-    expect(phoneCodes.clearPhoneCode).toHaveBeenCalledWith("+919812345678");
+  it("deletes the new account and says the mobile is taken when someone else saved it first", async () => {
+    lookups = [noProfile, noProfile];
+    updateError = { code: "23505", message: "duplicate key" };
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: MOBILE_TAKEN });
+    expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith("new-user");
+  });
+
+  it("deletes the new account on any other profile error", async () => {
+    lookups = [noProfile, noProfile];
+    updateError = { code: "XX000", message: "boom" };
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: GENERIC });
+    expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith("new-user");
+  });
+
+  it("says the email is taken when Supabase refuses to create it, and deletes nobody", async () => {
+    lookups = [noProfile, noProfile];
+    admin.auth.admin.createUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: { code: "email_exists" },
+    });
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: EMAIL_TAKEN });
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("keeps the finished account when only the sign-in fails", async () => {
+    lookups = [noProfile, noProfile];
+    auth.verifyOtp.mockResolvedValueOnce({ error: { message: "nope" } });
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: SIGN_IN_AGAIN });
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("checks the name and the password before touching anything", async () => {
+    expect((await actions.completeSignup({ ...input, fullName: " " })).ok).toBe(false);
+    expect(await actions.completeSignup({ ...input, password: "short" })).toEqual({
+      ok: false,
+      error: "At least 8 characters",
+    });
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+});
+
+describe("password reset by email", () => {
+  const verified = { data: { id: "u-1", signup_completed_at: "2026-12-01", email_verified_at: "2026-12-01" }, error: null };
+  const unverified = { data: { id: "u-1", signup_completed_at: "2026-12-01", email_verified_at: null }, error: null };
+
+  it("sends a code to a verified email", async () => {
+    lookup = verified;
+    expect(await actions.startPasswordReset({ identifier: "me@test.local" })).toEqual({ ok: true });
+    expect(auth.signInWithOtp).toHaveBeenCalled();
+  });
+
+  it("refuses an unverified email, points to the mobile, and sends nothing", async () => {
+    lookup = unverified;
+    expect(await actions.startPasswordReset({ identifier: "me@test.local" })).toEqual({
+      ok: false,
+      error: "This email isn't verified. Use your mobile number to reset.",
+    });
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
   });
 });
 

@@ -13,9 +13,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * errors throw; callers turn them into the generic message.
  */
 
-/** How long a verified phone counts for finishing sign-up. */
-const VERIFIED_FOR_MS = 30 * 60 * 1000;
-
 /** n8n answers as soon as the workflow starts, so this is only for a hung server. */
 const WEBHOOK_TIMEOUT_MS = 10_000;
 
@@ -91,7 +88,7 @@ export async function checkPhoneCode(phone: string, code: string): Promise<Check
 
 /**
  * True if a code was made for this phone (and not cleared). Resends require
- * it, so only the captcha-checked first send can start messages to a number.
+ * it, so only a first send can start messages to a number.
  */
 export async function hasPhoneCode(phone: string): Promise<boolean> {
   const { data, error } = await createAdminClient()
@@ -101,18 +98,6 @@ export async function hasPhoneCode(phone: string): Promise<boolean> {
     .maybeSingle();
   if (error) throw new Error(`Could not read the phone code: ${error.message}`);
   return data !== null;
-}
-
-/** True if the right code for this phone was entered in the last 30 minutes. */
-export async function isPhoneVerified(phone: string): Promise<boolean> {
-  const { data, error } = await createAdminClient()
-    .from("phone_codes")
-    .select("verified_at")
-    .eq("phone", phone)
-    .maybeSingle();
-  if (error) throw new Error(`Could not read the phone code: ${error.message}`);
-  if (!data?.verified_at) return false;
-  return Date.now() - new Date(data.verified_at).getTime() < VERIFIED_FOR_MS;
 }
 
 /** Forgets the phone's code (after sign-up has used the verification). */

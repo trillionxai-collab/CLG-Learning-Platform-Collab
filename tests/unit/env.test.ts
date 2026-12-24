@@ -7,7 +7,6 @@ const names = [
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
   "NEXT_PUBLIC_GUIDE_VIDEO_ID",
   "NEXT_PUBLIC_RAZORPAY_KEY_ID",
-  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
   "NEXT_PUBLIC_SITE_URL",
   "SUPABASE_SERVICE_ROLE_KEY",
   "BUNNY_LIBRARY_ID",
@@ -59,14 +58,12 @@ describe("publicEnv (client-safe)", () => {
     );
   });
 
-  it("treats unset or empty guide video, site URL and Turnstile key as undefined", () => {
+  it("treats unset or empty guide video and site URL as undefined", () => {
     expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
     process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID = "";
     process.env.NEXT_PUBLIC_SITE_URL = "";
-    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "";
     expect(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID).toBeUndefined();
     expect(publicEnv.NEXT_PUBLIC_SITE_URL).toBeUndefined();
-    expect(publicEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY).toBeUndefined();
   });
 
   it("returns an optional variable when it is set", () => {

@@ -2,7 +2,6 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { setNewPassword, startPasswordReset, verifyResetOtp } from "../../actions";
-import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
 import {
   AuthCard,
   AuthHeader,
@@ -34,7 +33,6 @@ export function ForgotForm() {
   // A mobile gets a WhatsApp code, which can be resent after 60 s.
   const byEmail = isEmail(identifier);
   const timer = useResendTimer(byEmail ? 30 : 60);
-  const captcha = useCaptcha();
 
   function run(action: () => Promise<{ ok: true } | { ok: false; error: string }>, next?: Step) {
     setError(null);
@@ -48,8 +46,7 @@ export function ForgotForm() {
   function sendCode(event?: FormEvent) {
     event?.preventDefault();
     run(async () => {
-      const result = await startPasswordReset({ identifier, captchaToken: captcha.token });
-      captcha.reset();
+      const result = await startPasswordReset({ identifier });
       if (result.ok) timer.restart();
       return result;
     }, "code");
@@ -74,7 +71,7 @@ export function ForgotForm() {
         <AuthHeader
           icon="lock_reset"
           title="Reset password"
-          subtitle="Get a code on your registered email or on WhatsApp to set a new password."
+          subtitle="Get a code on your verified email or on WhatsApp to set a new password."
         />
 
         {step === "account" && (
@@ -95,7 +92,6 @@ export function ForgotForm() {
               />
             </div>
             <FormError message={error} />
-            <TurnstileField {...captcha.field} />
             <PrimaryButton type="submit" disabled={pending}>
               Send Code
             </PrimaryButton>
@@ -151,7 +147,6 @@ export function ForgotForm() {
               </div>
             </div>
             <FormError message={error} />
-            <TurnstileField {...captcha.field} />
             <PrimaryButton type="submit" disabled={pending}>
               Verify Code
             </PrimaryButton>

@@ -35,10 +35,10 @@ where u.id in ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-
 
 -- Profiles come from the handle_new_user trigger; fill in the rest.
 update public.profiles
-  set full_name = 'Test Admin', phone = '+919000000001', role = 'admin', signup_completed_at = now()
+  set full_name = 'Test Admin', phone = '+919000000001', role = 'admin', signup_completed_at = now(), email_verified_at = now()
   where id = '11111111-1111-1111-1111-111111111111';
 update public.profiles
-  set full_name = 'Test Learner', phone = '+919000000002', signup_completed_at = now()
+  set full_name = 'Test Learner', phone = '+919000000002', signup_completed_at = now(), email_verified_at = now()
   where id = '22222222-2222-2222-2222-222222222222';
 
 -- Courses.

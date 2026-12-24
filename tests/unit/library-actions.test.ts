@@ -13,11 +13,16 @@ const COURSE = "22222222-bbbb-4bbb-8bbb-222222222222";
 type Call = { table: string; op: string; args: unknown[] };
 let calls: Call[];
 /** Result of the terminal call, keyed "table.op" (op = maybeSingle | update | insert | delete). */
-let results: Record<string, { data?: unknown; error?: { code?: string; message: string } | null }>;
+type Result = { data?: unknown; error?: { code?: string; message: string } | null };
+let results: Record<string, Result | Result[]>;
 
 function builder(table: string) {
   const record = (op: string, args: unknown[]) => calls.push({ table, op, args });
-  const done = (op: string) => results[`${table}.${op}`] ?? { data: null, error: null };
+  // An array answers one call at a time (first call first), then falls back to "nothing".
+  const done = (op: string): Result => {
+    const r = results[`${table}.${op}`];
+    return (Array.isArray(r) ? r.shift() : r) ?? { data: null, error: null };
+  };
   let terminal = "select";
   const b: Record<string, unknown> = {
     select: (...a: unknown[]) => (record("select", a), b),
@@ -36,12 +41,15 @@ const auth = {
   getClaims: vi.fn(),
   updateUser: vi.fn(),
   verifyOtp: vi.fn(),
+  signInWithOtp: vi.fn(),
 };
 const server = { from: (t: string) => builder(t), auth };
 
 const storageExists = vi.fn();
 const storageRemove = vi.fn();
+const updateUserById = vi.fn();
 const admin = {
+  auth: { admin: { updateUserById } },
   from: (t: string) => builder(t),
   storage: { from: () => ({ exists: storageExists, remove: storageRemove }) },
 };
@@ -82,6 +90,8 @@ beforeEach(() => {
   auth.getClaims.mockReset();
   auth.updateUser.mockReset();
   auth.verifyOtp.mockReset();
+  auth.signInWithOtp.mockReset();
+  updateUserById.mockReset().mockResolvedValue({ error: null });
   storageExists.mockReset().mockResolvedValue({ data: true, error: null });
   storageRemove.mockReset().mockResolvedValue({ data: [], error: null });
   phoneCodes.sendPhoneCode.mockReset().mockResolvedValue("sent");
@@ -198,34 +208,118 @@ describe("toggleSaved", () => {
   });
 });
 
+const verifiedProfile = { data: { email_verified_at: "2026-12-01T00:00:00Z" } };
+const unverifiedProfile = { data: { email_verified_at: null } };
+const free = { data: null, error: null };
+
 describe("startEmailChange", () => {
   beforeEach(() => {
     auth.getClaims.mockResolvedValue({ data: { claims: { sub: USER, email: "me@test.local" } } });
     auth.updateUser.mockResolvedValue({ error: null });
   });
 
-  it("asks Supabase to change to the normalised new address", async () => {
+  it("a verified email asks Supabase to change to the normalised new address (code flow)", async () => {
+    results["profiles.maybeSingle"] = [verifiedProfile, free];
     const { startEmailChange } = await import("@/app/(learner)/actions");
     expect(await startEmailChange({ newEmail: "  New@Test.Local " })).toEqual({ ok: true });
     expect(auth.updateUser).toHaveBeenCalledWith({ email: "new@test.local" });
+    expect(updateUserById).not.toHaveBeenCalled();
   });
 
-  it("rejects an invalid address, the current address and one already registered", async () => {
+  it("an unverified email changes at once with no code and stays unverified", async () => {
+    results["profiles.maybeSingle"] = [unverifiedProfile, free];
+    const { startEmailChange } = await import("@/app/(learner)/actions");
+    expect(await startEmailChange({ newEmail: "new@test.local" })).toEqual({ ok: true, complete: true });
+    expect(updateUserById).toHaveBeenCalledWith(USER, { email: "new@test.local", email_confirm: true });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(updates().some((c) => JSON.stringify(c.args).includes("email_verified_at"))).toBe(false);
+  });
+
+  it("rejects an invalid address and the current address", async () => {
+    results["profiles.maybeSingle"] = [verifiedProfile, free, verifiedProfile, free];
     const { startEmailChange } = await import("@/app/(learner)/actions");
     expect((await startEmailChange({ newEmail: "nope" })).ok).toBe(false);
     expect((await startEmailChange({ newEmail: "ME@test.local" })).ok).toBe(false);
-    results["profiles.maybeSingle"] = { data: { id: "someone" } };
+    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["verified", verifiedProfile],
+    ["unverified", unverifiedProfile],
+  ])("refuses an address already on another account (%s email)", async (_label, own) => {
+    results["profiles.maybeSingle"] = [own, { data: { id: "someone" } }];
+    const { startEmailChange } = await import("@/app/(learner)/actions");
     const taken = await startEmailChange({ newEmail: "taken@test.local" });
     expect(taken).toEqual({ ok: false, error: "This email is already registered." });
     expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(updateUserById).not.toHaveBeenCalled();
   });
 
-  it("fails closed when the duplicate lookup errors", async () => {
-    results["profiles.maybeSingle"] = { error: { message: "db down" } };
+  it("fails closed when a lookup errors", async () => {
+    results["profiles.maybeSingle"] = [verifiedProfile, { error: { message: "db down" } }];
     const { startEmailChange } = await import("@/app/(learner)/actions");
-    const result = await startEmailChange({ newEmail: "new@test.local" });
-    expect(result.ok).toBe(false);
+    expect((await startEmailChange({ newEmail: "new@test.local" })).ok).toBe(false);
+    results["profiles.maybeSingle"] = [{ error: { message: "db down" } }];
+    expect((await startEmailChange({ newEmail: "new@test.local" })).ok).toBe(false);
     expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+});
+
+describe("startEmailVerification", () => {
+  it("sends a code to the profile email without creating a user", async () => {
+    results["profiles.maybeSingle"] = { data: { email: "me@test.local", email_verified_at: null } };
+    auth.signInWithOtp.mockResolvedValue({ error: null });
+    const { startEmailVerification } = await import("@/app/(learner)/actions");
+    expect(await startEmailVerification()).toEqual({ ok: true });
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({
+      email: "me@test.local",
+      options: { shouldCreateUser: false },
+    });
+  });
+
+  it("sends nothing when the email is already verified", async () => {
+    results["profiles.maybeSingle"] = { data: { email: "me@test.local", email_verified_at: "2026-12-01" } };
+    const { startEmailVerification } = await import("@/app/(learner)/actions");
+    expect((await startEmailVerification()).ok).toBe(false);
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+});
+
+describe("verifyEmailCode", () => {
+  const profile = { data: { email: "me@test.local", email_verified_at: null } };
+
+  it("marks the profile verified only for the same user and the current email", async () => {
+    results["profiles.maybeSingle"] = profile;
+    auth.verifyOtp.mockResolvedValue({ data: { user: { id: USER, email: "me@test.local" } }, error: null });
+    const { verifyEmailCode } = await import("@/app/(learner)/actions");
+    expect(await verifyEmailCode({ token: "123456" })).toEqual({ ok: true });
+    expect(auth.verifyOtp).toHaveBeenCalledWith({ email: "me@test.local", token: "123456", type: "email" });
+    const write = updates()[0];
+    expect(write.args[0]).toMatchObject({ email_verified_at: expect.any(String) });
+    // The write is limited to the row whose email is still the one that was proved.
+    expect(calls.filter((c) => c.op === "eq" && c.args[0] === "email").map((c) => c.args[1])).toContain("me@test.local");
+  });
+
+  it("verifies nothing for a code that proved a different address or user", async () => {
+    results["profiles.maybeSingle"] = profile;
+    const { verifyEmailCode } = await import("@/app/(learner)/actions");
+    auth.verifyOtp.mockResolvedValue({ data: { user: { id: USER, email: "old@test.local" } }, error: null });
+    expect((await verifyEmailCode({ token: "123456" })).ok).toBe(false);
+    results["profiles.maybeSingle"] = profile;
+    auth.verifyOtp.mockResolvedValue({ data: { user: { id: "someone-else", email: "me@test.local" } }, error: null });
+    expect((await verifyEmailCode({ token: "123456" })).ok).toBe(false);
+    expect(updates()).toHaveLength(0);
+  });
+
+  it("verifies nothing for a wrong code or a malformed one", async () => {
+    results["profiles.maybeSingle"] = profile;
+    auth.verifyOtp.mockResolvedValue({ data: { user: null }, error: { message: "Token has expired or is invalid" } });
+    const { verifyEmailCode } = await import("@/app/(learner)/actions");
+    expect(await verifyEmailCode({ token: "123456" })).toEqual({ ok: false, error: "That code is wrong or has expired." });
+    expect((await verifyEmailCode({ token: "12ab" })).ok).toBe(false);
+    expect(updates()).toHaveLength(0);
   });
 });
 
@@ -264,6 +358,17 @@ describe("verifyEmailChange", () => {
     });
   });
 
+  it("marks the new email verified when the change completes, and not before", async () => {
+    auth.verifyOtp.mockResolvedValue({ data: { user: { email: "me@test.local", new_email: "new@test.local" } }, error: null });
+    const { verifyEmailChange } = await import("@/app/(learner)/actions");
+    await verifyEmailChange({ email: "me@test.local", token: "123456" });
+    expect(updates()).toHaveLength(0);
+    auth.verifyOtp.mockResolvedValue({ data: { user: { email: "new@test.local" } }, error: null });
+    await verifyEmailChange({ email: "new@test.local", token: "123456" });
+    expect(updates()).toHaveLength(1);
+    expect(updates()[0].args[0]).toMatchObject({ email_verified_at: expect.any(String) });
+  });
+
   it("reports incomplete while the other address still has to confirm", async () => {
     auth.verifyOtp.mockResolvedValue({
       data: { user: { email: "me@test.local", new_email: "new@test.local" } },
@@ -290,21 +395,20 @@ describe("startPhoneChange", () => {
   beforeEach(() => {
     auth.getClaims.mockResolvedValue({ data: { claims: { sub: USER, email: "me@test.local" } } });
   });
-  const start = async (input: { phone: string; password?: string; captchaToken?: string }) => {
+  const start = async (input: { phone: string; password?: string }) => {
     const { startPhoneChange } = await import("@/app/(learner)/actions");
     return startPhoneChange({ password: "secret-pass", ...input });
   };
 
   it("checks the password, remembers the number for this user and sends the code", async () => {
-    expect(await start({ phone: "098765 43210", captchaToken: "tok" })).toEqual({ ok: true });
-    expect(checkPassword).toHaveBeenCalledWith("me@test.local", "secret-pass", "tok");
+    expect(await start({ phone: "098765 43210" })).toEqual({ ok: true });
+    expect(checkPassword).toHaveBeenCalledWith("me@test.local", "secret-pass");
     expect(cookieJar.get("phone_change")).toBe(`+919876543210.signed-for-${USER}`);
     expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith("+919876543210");
   });
 
   it.each([
     ["wrong", "Incorrect password."],
-    ["captcha", "Please complete the security check and try again."],
     ["limited", "Too many attempts. Please wait a minute and try again."],
   ])("sends nothing when the password check is %s", async (result, error) => {
     checkPassword.mockResolvedValue(result);

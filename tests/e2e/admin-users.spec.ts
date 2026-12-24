@@ -283,6 +283,16 @@ test("a duplicate payment shows the refund-manually line", async ({ page }) => {
   ).toBeVisible();
 });
 
+/** The sign-up page: details, Continue, then the mobile and Send Verification. */
+async function startSignUp(page: Page, email: string, typedMobile: string) {
+  await page.getByLabel("Full Name").fill("Newcomer");
+  await page.getByLabel("Email Address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill("password123");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Mobile Number", { exact: true }).fill(typedMobile);
+  await page.getByRole("button", { name: "Send Verification" }).click();
+}
+
 test("Clear mobile number asks first, then frees the number for sign-up", async ({ page }) => {
   const user = await learner(`Phone Learner ${stamp()}`);
   const typed = `${user.phone.slice(3, 8)} ${user.phone.slice(8)}`;
@@ -292,9 +302,7 @@ test("Clear mobile number asks first, then frees the number for sign-up", async 
   // Taken: sign-up refuses the number.
   await page.goto("/auth");
   await page.getByRole("tab", { name: "Sign Up" }).click();
-  await page.getByLabel("Mobile Number").fill(typed);
-  await page.getByLabel("Email Address").fill(newcomer);
-  await page.getByRole("button", { name: "Send Verification Code" }).click();
+  await startSignUp(page, newcomer, typed);
   await expect(page.getByText("This mobile number is already registered. Sign in instead.")).toBeVisible();
 
   await signIn(page, ADMIN);
@@ -318,10 +326,8 @@ test("Clear mobile number asks first, then frees the number for sign-up", async 
   await page.context().clearCookies();
   await page.goto("/auth");
   await page.getByRole("tab", { name: "Sign Up" }).click();
-  await page.getByLabel("Mobile Number").fill(typed);
-  await page.getByLabel("Email Address").fill(newcomer);
-  await page.getByRole("button", { name: "Send Verification Code" }).click();
-  await expect(page).toHaveURL(/\/auth\/verify/);
+  await startSignUp(page, newcomer, typed);
+  await expect(page.getByLabel("WhatsApp Verification Code", { exact: true })).toBeVisible();
 });
 
 test("a learner is redirected away from the users pages", async ({ page }) => {

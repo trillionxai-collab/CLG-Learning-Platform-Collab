@@ -46,16 +46,12 @@ export const publicReaders = {
   NEXT_PUBLIC_SUPABASE_ANON_KEY: () => process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   NEXT_PUBLIC_GUIDE_VIDEO_ID: () => process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID,
   NEXT_PUBLIC_RAZORPAY_KEY_ID: () => process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-  NEXT_PUBLIC_TURNSTILE_SITE_KEY: () => process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
   NEXT_PUBLIC_SITE_URL: () => process.env.NEXT_PUBLIC_SITE_URL,
 };
 
 export const publicOptional = [
   // When empty the sign-in card keeps the plain thumbnail.
   "NEXT_PUBLIC_GUIDE_VIDEO_ID",
-  // When empty the Turnstile widget is not rendered. The secret key lives in
-  // the Supabase dashboard, not here.
-  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
   // Not read anywhere yet.
   "NEXT_PUBLIC_SITE_URL",
 ] as const;

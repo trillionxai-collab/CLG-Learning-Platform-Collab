@@ -71,16 +71,17 @@ export async function proxy(request: NextRequest) {
 
   const isAdmin = claims.user_role === "admin";
 
-  // Verified the email but has not finished 0d. The /auth pages stay open so
-  // they can restart sign-up or reset a password.
+  // Signed in without a finished sign-up: only an unfinished account from the
+  // old two-code sign-up. The /auth pages stay open so they can sign up again
+  // or reset a password.
   if (claims.signup_complete !== true) {
-    return isAuthPath || isLegal ? response : redirectTo("/auth/complete");
+    return isAuthPath || isLegal ? response : redirectTo("/auth");
   }
 
-  // Signed in and complete: the sign-in and sign-up pages are done.
+  // Signed in and complete: the sign-in and sign-up page is done.
   // (/auth/forgot stays open: the reset flow signs the user in before the
   // new password is set.)
-  if (path === "/auth" || path === "/auth/verify" || path === "/auth/complete") {
+  if (path === "/auth") {
     return redirectTo(isAdmin ? "/admin" : "/");
   }
 

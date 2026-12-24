@@ -280,10 +280,12 @@ test.describe("profile", () => {
     const before = await countWhatsApp(next.e164);
     await page.getByRole("button", { name: "Edit Profile" }).click();
     const dialog = page.getByRole("dialog", { name: "Edit Profile" });
-    const mobile = dialog.getByLabel("Mobile Number");
+    const mobile = dialog.getByPlaceholder("98765 43210");
     await expect(mobile).toHaveValue(`${user.phone.slice(3, 8)} ${user.phone.slice(8)}`);
 
     await mobile.fill("");
+    // Clearing it shows the password field, which the browser requires before it submits.
+    await dialog.getByLabel("Current Password").fill(user.password);
     await dialog.getByRole("button", { name: "Save Changes" }).click();
     await expect(dialog.getByText("Enter a valid 10-digit Indian mobile number.")).toBeVisible();
 

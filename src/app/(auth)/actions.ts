@@ -1,6 +1,5 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { normalizeIndianMobile } from "@/lib/phone";
@@ -8,7 +7,6 @@ import {
   checkPhoneCode,
   clearPhoneCode,
   hasPhoneCode,
-  isPhoneVerified,
   sendPhoneCode,
   type CheckResult,
   type SendResult,
@@ -17,9 +15,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
-
-const SIGNUP_PHONE_COOKIE = "signup_phone";
-const SIGNUP_PHONE_MAX_AGE = 30 * 60; // seconds
 
 const MIN_PASSWORD = 8;
 
@@ -31,8 +26,8 @@ const MSG = {
   badCode: "That code is wrong or has expired.",
   badCredentials: "Incorrect email/mobile or password.",
   noAccount: "No account found for this email.",
+  emailNotVerified: "This email isn't verified. Use your mobile number to reset.",
   noAccountMobile: "No account found for this mobile number.",
-  phoneNotVerified: "Verify your mobile number first.",
   phoneLocked: "Too many wrong codes. Please try again tomorrow.",
   phoneCooldown: "A code was sent less than a minute ago. Please wait and try again.",
   phoneLimit: "Too many codes for this number today. Please try again tomorrow.",
@@ -74,12 +69,6 @@ function checkResult(result: CheckResult): ActionResult {
   return fail(result === "locked" ? MSG.phoneLocked : MSG.badCode);
 }
 
-/** The mobile saved by 0a, or null when the cookie is missing or bad. */
-async function signupPhone(): Promise<string | null> {
-  const cookieStore = await cookies();
-  return normalizeIndianMobile(cookieStore.get(SIGNUP_PHONE_COOKIE)?.value ?? "");
-}
-
 /**
  * The profile (if any) for an email, read with the service role. Callers must
  * check `error` and stop: a failed lookup must never look like "no account"
@@ -88,35 +77,25 @@ async function signupPhone(): Promise<string | null> {
 async function profileByEmail(email: string) {
   return createAdminClient()
     .from("profiles")
-    .select("id, signup_completed_at")
+    .select("id, signup_completed_at, email_verified_at")
     .eq("email", email)
     .maybeSingle();
 }
 
 // ---------------------------------------------------------------------------
-// Sign-up: 0a → 0c → 0d
+// Sign-up: one page (details, mobile, WhatsApp code)
 // ---------------------------------------------------------------------------
 
 /**
- * 0a. Refuses a registered mobile, or an email whose sign-up was completed,
- * before any code is sent. Otherwise remembers the mobile for 0c/0d, emails a
- * 6-digit code (creating the auth user if needed), then sends a 4-digit code
- * on WhatsApp. The WhatsApp code goes only after the email code, which is
- * captcha-checked and rate-limited by Supabase. If WhatsApp fails, sign-up
- * still goes on to 0c (`whatsappSent: false`), where the code can be resent.
+ * Checks the mobile and the email are free. `staleUserId` is an unfinished
+ * account from the old two-code sign-up that still holds the email (it has no
+ * data); `completeSignup` deletes it. A failed lookup is an error, never "free".
  */
-export async function startSignup(input: {
-  phone: string;
-  email: string;
-  captchaToken?: string;
-}): Promise<{ ok: true; whatsappSent: boolean } | { ok: false; error: string }> {
-  const phone = normalizeIndianMobile(input.phone);
-  if (!phone) return fail(MSG.invalidPhone);
-  const email = parseEmail(input.email);
-  if (!email) return fail(MSG.invalidEmail);
-
-  const admin = createAdminClient();
-  const { data: phoneOwner, error: phoneError } = await admin
+async function signupAvailability(
+  phone: string,
+  email: string,
+): Promise<{ ok: true; staleUserId: string | null } | { ok: false; error: string }> {
+  const { data: phoneOwner, error: phoneError } = await createAdminClient()
     .from("profiles")
     .select("id")
     .eq("phone", phone)
@@ -127,22 +106,49 @@ export async function startSignup(input: {
   const { data: existing, error: emailError } = await profileByEmail(email);
   if (emailError) return fail(MSG.generic);
   if (existing?.signup_completed_at) return fail(MSG.emailTaken);
+  return { ok: true, staleUserId: existing?.id ?? null };
+}
 
-  const cookieStore = await cookies();
-  cookieStore.set(SIGNUP_PHONE_COOKIE, phone, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: SIGNUP_PHONE_MAX_AGE,
+/**
+ * Signs the user in with a one-time token made for the account's email (no
+ * email is sent). Used after the WhatsApp code proves the mobile, for reset
+ * by mobile and for the end of sign-up.
+ */
+async function signInWithMagicLink(email: string): Promise<boolean> {
+  const { data: link, error: linkError } = await createAdminClient().auth.admin.generateLink({
+    type: "magiclink",
+    email,
   });
+  if (linkError || !link.properties?.hashed_token) return false;
 
   const supabase = await createServerClient();
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { captchaToken: input.captchaToken },
+  const { error } = await supabase.auth.verifyOtp({
+    token_hash: link.properties.hashed_token,
+    type: "magiclink",
   });
-  if (error) return sendError(error);
+  return !error;
+}
+
+/**
+ * Send Verification. Stores nothing: no account, cookie or email. Refuses a
+ * registered mobile or an email on a finished account, then sends the 4-digit
+ * WhatsApp code. If WhatsApp fails the user still goes on to the code step
+ * (`whatsappSent: false`) and can resend. A code still in its 60 s wait
+ * counts as sent.
+ */
+export async function startSignup(input: {
+  fullName: string;
+  email: string;
+  phone: string;
+}): Promise<{ ok: true; whatsappSent: boolean } | { ok: false; error: string }> {
+  if (!input.fullName.trim()) return fail(MSG.nameRequired);
+  const email = parseEmail(input.email);
+  if (!email) return fail(MSG.invalidEmail);
+  const phone = normalizeIndianMobile(input.phone);
+  if (!phone) return fail(MSG.invalidPhone);
+
+  const free = await signupAvailability(phone, email);
+  if (!free.ok) return free;
 
   let whatsapp: SendResult;
   try {
@@ -151,14 +157,14 @@ export async function startSignup(input: {
     console.error(e);
     whatsapp = "failed";
   }
-  // 'cooldown': a code went out under a minute ago and still works.
+  if (whatsapp === "limit") return fail(MSG.phoneLimit);
   return { ok: true, whatsappSent: whatsapp === "sent" || whatsapp === "cooldown" };
 }
 
-/** 0c "Resend Code" for WhatsApp, to the mobile from 0a. */
-export async function resendPhoneCode(): Promise<ActionResult> {
-  const phone = await signupPhone();
-  if (!phone) return fail(MSG.signupExpired);
+/** "Resend Code" on the sign-up page. Needs an earlier code for the mobile. */
+export async function resendPhoneCode(input: { phone: string }): Promise<ActionResult> {
+  const phone = normalizeIndianMobile(input.phone);
+  if (!phone) return fail(MSG.invalidPhone);
   try {
     if (!(await hasPhoneCode(phone))) return fail(MSG.signupExpired);
     const result = await sendPhoneCode(phone);
@@ -169,19 +175,7 @@ export async function resendPhoneCode(): Promise<ActionResult> {
   }
 }
 
-/** 0c. Checks the WhatsApp code for the mobile from 0a. */
-export async function verifyPhoneOtp(input: { code: string }): Promise<ActionResult> {
-  const phone = await signupPhone();
-  if (!phone) return fail(MSG.signupExpired);
-  try {
-    return checkResult(await checkPhoneCode(phone, input.code.trim()));
-  } catch (e) {
-    console.error(e);
-    return fail(MSG.generic);
-  }
-}
-
-/** 0c. Checks the emailed code; on success the user is signed in (incomplete). */
+/** Checks the emailed code; on success the user is signed in. Used by reset by email. */
 export async function verifyEmailOtp(input: {
   email: string;
   token: string;
@@ -199,91 +193,73 @@ export async function verifyEmailOtp(input: {
   return { ok: true };
 }
 
-/** 0c "Resend Code". Same duplicate rule as `startSignup`. */
-export async function resendCode(input: {
-  email: string;
-  captchaToken?: string;
-}): Promise<ActionResult> {
-  const email = parseEmail(input.email);
-  if (!email) return fail(MSG.invalidEmail);
-
-  const { data: existing, error: lookupError } = await profileByEmail(email);
-  if (lookupError) return fail(MSG.generic);
-  if (existing?.signup_completed_at) return fail(MSG.emailTaken);
-
-  const supabase = await createServerClient();
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { captchaToken: input.captchaToken },
-  });
-  if (error) return sendError(error);
-  return { ok: true };
-}
-
 /**
- * 0d. Requires the mobile from the `signup_phone` cookie to have been verified
- * on 0c. Sets the password, then (service role) the name, the mobile and
- * `signup_completed_at`. Refreshes the session so
- * the token carries `signup_complete = true`, then goes to Discover.
+ * Verify & Create Account. In this order: check the mobile and email are
+ * still free; check the WhatsApp code (uses it up); delete an unfinished old
+ * account holding the email; create the auth user (email marked confirmed in
+ * Supabase; `profiles.email_verified_at` stays null); finish the profile;
+ * clear the code; sign in; go to Discover. If creating the user or finishing
+ * the profile fails, the new auth user is deleted so no half account is left.
+ * If only the sign-in fails the account is kept and the user signs in.
  */
 export async function completeSignup(input: {
   fullName: string;
+  email: string;
   password: string;
+  phone: string;
+  code: string;
 }): Promise<ActionResult> {
   const fullName = input.fullName.trim();
   if (!fullName) return fail(MSG.nameRequired);
   if (input.password.length < MIN_PASSWORD) return fail(MSG.passwordShort);
+  const email = parseEmail(input.email);
+  if (!email) return fail(MSG.invalidEmail);
+  const phone = normalizeIndianMobile(input.phone);
+  if (!phone) return fail(MSG.invalidPhone);
 
-  const cookieStore = await cookies();
-  const phone = normalizeIndianMobile(cookieStore.get(SIGNUP_PHONE_COOKIE)?.value ?? "");
-  if (!phone) return fail(MSG.signupExpired);
-
-  const supabase = await createServerClient();
-  const { data } = await supabase.auth.getClaims();
-  const userId = data?.claims.sub;
-  if (!userId) return fail(MSG.signupExpired);
-  if (data.claims.signup_complete === true) redirect("/");
+  const free = await signupAvailability(phone, email);
+  if (!free.ok) return free;
 
   try {
-    if (!(await isPhoneVerified(phone))) return fail(MSG.phoneNotVerified);
+    const checked = checkResult(await checkPhoneCode(phone, input.code.trim()));
+    if (!checked.ok) return checked;
   } catch (e) {
     console.error(e);
     return fail(MSG.generic);
   }
 
-  const { error: passwordError } = await supabase.auth.updateUser({
-    password: input.password,
-  });
-  if (passwordError) {
-    return fail(passwordError.code === "weak_password" ? MSG.passwordShort : MSG.generic);
+  const admin = createAdminClient();
+  if (free.staleUserId) {
+    const { error } = await admin.auth.admin.deleteUser(free.staleUserId);
+    if (error) return fail(MSG.generic);
   }
 
-  const { error: profileError } = await createAdminClient()
+  const created = await admin.auth.admin.createUser({
+    email,
+    password: input.password,
+    email_confirm: true,
+  });
+  if (created.error || !created.data.user) {
+    if (created.error?.code === "email_exists") return fail(MSG.emailTaken);
+    if (created.error?.code === "weak_password") return fail(MSG.passwordShort);
+    return fail(MSG.generic);
+  }
+  const userId = created.data.user.id;
+
+  const { error: profileError } = await admin
     .from("profiles")
-    .update({
-      full_name: fullName,
-      phone,
-      signup_completed_at: new Date().toISOString(),
-    })
+    .update({ full_name: fullName, phone, signup_completed_at: new Date().toISOString() })
     .eq("id", userId);
   if (profileError) {
+    await admin.auth.admin.deleteUser(userId).catch((e) => console.error(e));
     // 23505: unique_violation on profiles.phone (someone finished sign-up
-    // with this mobile after 0a was checked).
+    // with this mobile after the check above).
     return fail(profileError.code === "23505" ? MSG.mobileTaken : MSG.generic);
   }
 
-  cookieStore.delete(SIGNUP_PHONE_COOKIE);
-  // The verification has been used. If this fails it lapses after 30 minutes.
   await clearPhoneCode(phone).catch((e) => console.error(e));
 
-  // The new token carries signup_complete = true. If the refresh fails the
-  // old token would keep sending them back to 0d, so sign out locally and
-  // ask them to sign in (the account is complete; the password is set).
-  const { error: refreshError } = await supabase.auth.refreshSession();
-  if (refreshError) {
-    await supabase.auth.signOut({ scope: "local" });
-    return fail(MSG.signInAgain);
-  }
+  if (!(await signInWithMagicLink(email))) return fail(MSG.signInAgain);
   redirect("/");
 }
 
@@ -299,7 +275,6 @@ export async function completeSignup(input: {
 export async function signIn(input: {
   identifier: string;
   password: string;
-  captchaToken?: string;
 }): Promise<ActionResult> {
   let email: string | null;
   if (input.identifier.includes("@")) {
@@ -323,7 +298,6 @@ export async function signIn(input: {
   const { error } = await supabase.auth.signInWithPassword({
     email,
     password: input.password,
-    options: { captchaToken: input.captchaToken },
   });
   if (error) {
     return fail(error.status === 429 ? MSG.rateLimited : MSG.badCredentials);
@@ -331,7 +305,11 @@ export async function signIn(input: {
 
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
-  if (claims?.signup_complete !== true) redirect("/auth/complete");
+  if (claims?.signup_complete !== true) {
+    // Only an unfinished account from the old two-code sign-up gets here.
+    await supabase.auth.signOut();
+    return fail(MSG.badCredentials);
+  }
   redirect(claims.user_role === "admin" ? "/admin" : "/");
 }
 
@@ -349,12 +327,12 @@ async function profileByPhone(phone: string) {
 }
 
 /**
- * 0b step 1. An email gets an emailed code; a mobile gets a WhatsApp code.
- * Only for a registered account; never creates a user.
+ * 0b step 1. An email gets an emailed code (only if the email is verified);
+ * a mobile gets a WhatsApp code. Only for a registered account; never creates
+ * a user.
  */
 export async function startPasswordReset(input: {
   identifier: string;
-  captchaToken?: string;
 }): Promise<ActionResult> {
   if (!input.identifier.includes("@")) {
     const phone = normalizeIndianMobile(input.identifier);
@@ -377,11 +355,13 @@ export async function startPasswordReset(input: {
   const { data: existing, error: lookupError } = await profileByEmail(email);
   if (lookupError) return fail(MSG.generic);
   if (!existing?.signup_completed_at) return fail(MSG.noAccount);
+  // An unproven address must not be able to take the account over.
+  if (!existing.email_verified_at) return fail(MSG.emailNotVerified);
 
   const supabase = await createServerClient();
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: false, captchaToken: input.captchaToken },
+    options: { shouldCreateUser: false },
   });
   if (error) return sendError(error);
   return { ok: true };
@@ -410,18 +390,7 @@ export async function verifyResetOtp(input: {
     const checked = checkResult(await checkPhoneCode(phone, input.token.trim()));
     if (!checked.ok) return checked;
 
-    const { data: link, error: linkError } = await createAdminClient().auth.admin.generateLink({
-      type: "magiclink",
-      email: profile.email,
-    });
-    if (linkError || !link.properties?.hashed_token) return fail(MSG.generic);
-
-    const supabase = await createServerClient();
-    const { error: signInError } = await supabase.auth.verifyOtp({
-      token_hash: link.properties.hashed_token,
-      type: "magiclink",
-    });
-    return signInError ? fail(MSG.generic) : { ok: true };
+    return (await signInWithMagicLink(profile.email)) ? { ok: true } : fail(MSG.generic);
   } catch (e) {
     console.error(e);
     return fail(MSG.generic);

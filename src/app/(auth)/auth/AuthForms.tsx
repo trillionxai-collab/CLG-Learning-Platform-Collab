@@ -2,11 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
-import { signIn, startSignup } from "../actions";
-import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
+import { signIn } from "../actions";
+import { SignUpForm } from "./SignUpForm";
 import { FormError, Icon } from "@/components/auth/ui";
 
 const jakarta = Plus_Jakarta_Sans({ weight: ["400", "500", "600", "700", "800"], subsets: ["latin"] });
@@ -87,7 +86,7 @@ export function AuthForms({
             ))}
           </div>
 
-          {tab === "signin" ? <SignInPanel /> : <SignUpPanel />}
+          {tab === "signin" ? <SignInPanel /> : <SignUpForm />}
 
           <p className="mt-6 hidden border-t border-cream-line pt-4 text-center text-[11.5px] leading-snug text-[#3d4b44] lg:block">
             <LegalText />
@@ -265,15 +264,13 @@ function SignInPanel() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const captcha = useCaptcha();
 
   function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
     startTransition(async () => {
-      // On success the action redirects (Discover, admin, or 0d).
-      const result = await signIn({ identifier, password, captchaToken: captcha.token });
-      captcha.reset();
+      // On success the action redirects (Discover or admin).
+      const result = await signIn({ identifier, password });
       if (!result.ok) setError(result.error);
     });
   }
@@ -315,74 +312,8 @@ function SignInPanel() {
       </Field>
 
       <FormError message={error} />
-      <TurnstileField {...captcha.field} />
 
       <SubmitButton pending={pending}>Sign In</SubmitButton>
-    </form>
-  );
-}
-
-function SignUpPanel() {
-  const router = useRouter();
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const captcha = useCaptcha();
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    startTransition(async () => {
-      const result = await startSignup({ phone, email, captchaToken: captcha.token });
-      captcha.reset();
-      if (!result.ok) return setError(result.error);
-      const params = new URLSearchParams({ email: email.trim().toLowerCase() });
-      if (!result.whatsappSent) params.set("wa", "failed");
-      router.push(`/auth/verify?${params}`);
-    });
-  }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-5">
-      <Field htmlFor="signup-phone" icon="smartphone" label="Mobile Number">
-        <div className="flex items-center rounded-full border-[1.25px] border-[#d5d0c1] bg-white/70 focus-within:border-forest focus-within:ring-2 focus-within:ring-forest/15">
-          <span className="border-r border-[#d5d0c1] py-3 pl-4 pr-3 text-[13.5px] text-ink/70 tabular-nums lg:text-[14px]">
-            +91
-          </span>
-          <input
-            id="signup-phone"
-            type="tel"
-            autoComplete="tel-national"
-            required
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="98765 43210"
-            className="w-full min-w-0 rounded-full border-0 bg-transparent px-3 py-3 text-[13.5px] tabular-nums text-ink outline-none placeholder:text-[#8c8a80] lg:text-[14px]"
-          />
-        </div>
-      </Field>
-
-      <Field htmlFor="signup-email" icon="mail" label="Email Address">
-        <input
-          id="signup-email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.com"
-          className={pillClass}
-        />
-        <p className={hintClass}>
-          We&apos;ll send a code to your email and a code on WhatsApp to your mobile.
-        </p>
-      </Field>
-
-      <FormError message={error} />
-      <TurnstileField {...captcha.field} />
-
-      <SubmitButton pending={pending}>Send Verification Code</SubmitButton>
     </form>
   );
 }

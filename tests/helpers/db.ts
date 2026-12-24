@@ -41,11 +41,13 @@ export function uniquePhone(): { typed: string; e164: string } {
 
 /**
  * Creates a confirmed user with a password. `complete` also sets the phone
- * and `signup_completed_at`, like a finished sign-up.
+ * and `signup_completed_at`, like a finished sign-up; `emailVerified`
+ * (default true) then also sets `email_verified_at`.
  */
 export async function createTestUser(opts: {
   password?: string;
   complete?: boolean;
+  emailVerified?: boolean;
 } = {}): Promise<{ id: string; email: string; phone: string; password: string }> {
   const db = adminClient();
   const email = uniqueEmail("user");
@@ -60,7 +62,12 @@ export async function createTestUser(opts: {
   if (opts.complete !== false) {
     const { error: e } = await db
       .from("profiles")
-      .update({ full_name: "E2E User", phone, signup_completed_at: new Date().toISOString() })
+      .update({
+        full_name: "E2E User",
+        phone,
+        signup_completed_at: new Date().toISOString(),
+        email_verified_at: opts.emailVerified === false ? null : new Date().toISOString(),
+      })
       .eq("id", data.user.id);
     if (e) throw e;
   }

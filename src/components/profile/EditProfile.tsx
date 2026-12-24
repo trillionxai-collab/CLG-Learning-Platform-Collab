@@ -10,7 +10,6 @@ import {
   verifyEmailChange,
   verifyPhoneChange,
 } from "@/app/(learner)/actions";
-import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
 import { Modal } from "@/components/ui/Modal";
 import { formatIndianMobile, normalizeIndianMobile } from "@/lib/phone";
 import { uploadFile } from "@/lib/storage";
@@ -52,12 +51,15 @@ export function EditProfile({
   userId,
   fullName,
   email,
+  emailVerified,
   phone,
   avatarUrl,
 }: {
   userId: string;
   fullName: string;
   email: string;
+  /** An unverified email can be changed at once, with no code. */
+  emailVerified: boolean;
   /** E.164, or null when there is none. */
   phone: string | null;
   avatarUrl: string | null;
@@ -69,7 +71,6 @@ export function EditProfile({
   const [mobile, setMobile] = useState(typedMobile(phone));
   const [phoneCode, setPhoneCode] = useState("");
   const [password, setPassword] = useState("");
-  const captcha = useCaptcha();
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,13 +103,15 @@ export function EditProfile({
 
   const emailChanged = () => newEmail.trim().toLowerCase() !== email.toLowerCase();
   const newPhone = () => normalizeIndianMobile(mobile);
-  /** The typed mobile differs from the saved one: the password and captcha show. */
+  /** The typed mobile differs from the saved one: the password shows. */
   const mobileChanging = mobile.replace(/\s/g, "") !== typedMobile(phone).replace(/\s/g, "");
 
   /** Sends the email codes and moves to that step. */
   async function beginEmailChange() {
     const started = await startEmailChange({ newEmail });
     if (!started.ok) return setError(started.error);
+    // An unverified email is changed at once: no codes to enter.
+    if (started.complete) return setOpen(false);
     setStep("verify");
   }
 
@@ -133,8 +136,7 @@ export function EditProfile({
         if (!saved.ok) return setError(saved.error);
       }
       if (target && target !== phone) {
-        const started = await startPhoneChange({ phone: target, password, captchaToken: captcha.token });
-        captcha.reset();
+        const started = await startPhoneChange({ phone: target, password });
         if (!started.ok) return setError(started.error);
         setStep("phone");
         return;
@@ -280,7 +282,6 @@ export function EditProfile({
                     Needed to change your mobile number.
                   </span>
                 </label>
-                <TurnstileField {...captcha.field} />
               </>
             )}
             <label className="flex flex-col gap-gutter-xs">
@@ -293,7 +294,9 @@ export function EditProfile({
                 className={inputClass}
               />
               <span className="font-body text-body-sm text-on-surface-variant">
-                Changing your email sends a code to your old and new address.
+                {emailVerified
+                  ? "Changing your email sends a code to your old and new address."
+                  : "Your email isn't verified yet, so it changes straight away. You can verify it from your profile."}
               </span>
             </label>
 
