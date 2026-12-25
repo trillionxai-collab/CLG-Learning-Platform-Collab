@@ -1,8 +1,11 @@
 import { signOut } from "@/app/(auth)/actions";
 import { SecurityPassword } from "@/components/admin/SecurityPassword";
+import { EditProfile } from "@/components/profile/EditProfile";
+import { VerifyEmail } from "@/components/profile/VerifyEmail";
 import { Icon } from "@/components/ui/Icon";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getViewer } from "@/lib/access";
+import { formatIndianMobile } from "@/lib/phone";
 
 export default async function AdminProfilePage() {
   await requireAdmin();
@@ -26,6 +29,14 @@ export default async function AdminProfilePage() {
           <div className="min-w-0">
             <p className="truncate font-headline text-headline-sm text-on-surface">{viewer.fullName || "Administrator"}</p>
             <p className="truncate font-body text-body-md text-on-surface-variant">{viewer.email}</p>
+            <p className="truncate font-body text-body-md tabular-nums text-on-surface-variant">
+              {viewer.phone ? formatIndianMobile(viewer.phone) : "No mobile added"}
+            </p>
+            {!viewer.emailVerified && (
+              <div className="flex flex-wrap items-center gap-gutter-xs">
+                <VerifyEmail email={viewer.email} />
+              </div>
+            )}
           </div>
         </div>
         <span className="shrink-0 rounded-full bg-secondary px-gutter-md py-gutter-xs font-label text-label-md text-on-secondary">
@@ -34,6 +45,15 @@ export default async function AdminProfilePage() {
       </section>
 
       <section className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant">
+        <EditProfile
+          contactOnly
+          userId={viewer.userId}
+          fullName={viewer.fullName}
+          email={viewer.email}
+          emailVerified={viewer.emailVerified}
+          phone={viewer.phone}
+          avatarUrl={viewer.avatarUrl}
+        />
         <SecurityPassword />
       </section>
 

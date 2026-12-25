@@ -55,7 +55,7 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
   if (!user) notFound();
 
   const name = displayName(user);
-  const hasAccess = user.isAdmin || user.payment !== null;
+  const hasAccess = user.payment !== null;
 
   return (
     <main className="flex max-w-4xl flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-gutter-lg">
@@ -159,8 +159,6 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
         <div className="flex flex-col gap-gutter-xs rounded-md border border-outline-variant p-gutter-md">
           {user.payment ? (
             <p className="font-body text-body-md text-on-surface">{paymentLine(user.payment)}</p>
-          ) : user.isAdmin ? (
-            <p className="font-body text-body-md text-on-surface">Admin account: full access</p>
           ) : (
             <>
               <p className="font-title text-title-sm text-on-surface">Free</p>

@@ -356,9 +356,16 @@ test("a demoted admin with a stale token gets 404 and no user data", async ({ pa
   }
 });
 
-test("a detail page for an unknown or malformed id is a 404", async ({ page }) => {
+test("admin accounts are not listed", async ({ page }) => {
   await signIn(page, ADMIN);
-  for (const id of ["not-a-uuid", "99999999-9999-4999-8999-999999999999"]) {
+  await search(page, ADMIN);
+  await expect(page.getByText("No users match.")).toBeVisible();
+});
+
+test("a detail page for an unknown, malformed or admin id is a 404", async ({ page }) => {
+  await signIn(page, ADMIN);
+  const SEED_ADMIN_ID = "11111111-1111-1111-1111-111111111111";
+  for (const id of ["not-a-uuid", "99999999-9999-4999-8999-999999999999", SEED_ADMIN_ID]) {
     const response = await page.goto(`/admin/users/${id}`);
     expect(response?.status()).toBe(404);
   }

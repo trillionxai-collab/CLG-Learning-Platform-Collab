@@ -22,7 +22,7 @@ export type UserRow = {
   phone: string | null;
   latestCourseTitle: string | null;
   latestCoursePercent: number | null;
-  /** An admin or a paid purchase (the same rule as `has_platform_access()`). */
+  /** A paid purchase. */
   hasAccess: boolean;
   /** The learner has a `duplicate` purchase: charged twice, refund by hand. */
   paidTwice: boolean;
@@ -103,7 +103,6 @@ export type UserDetail = {
   fullName: string | null;
   email: string;
   phone: string | null;
-  isAdmin: boolean;
   joinedAt: string;
   lastSignInAt: string | null;
   /** The `paid` purchase, when there is one. */
@@ -116,7 +115,7 @@ export type UserDetail = {
   certificates: { credentialId: string; courseTitle: string; issuedAt: string }[];
 };
 
-/** The learner's profile, access, progress and certificates; null when there is no such user. */
+/** The learner's profile, access, progress and certificates; null when there is no such learner (an admin is not one). */
 export async function getUserDetail(id: string): Promise<UserDetail | null> {
   await requireAdmin();
   if (!z.uuid().safeParse(id).success) return null;
@@ -128,7 +127,7 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
     .eq("id", id)
     .maybeSingle();
   if (profile.error) throw new Error(`Could not load user: ${profile.error.message}`);
-  if (!profile.data) return null;
+  if (!profile.data || profile.data.role === "admin") return null;
 
   const [authUser, purchases, progress, certificates] = await Promise.all([
     db.auth.admin.getUserById(id),
@@ -202,7 +201,6 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
     fullName: profile.data.full_name,
     email: profile.data.email,
     phone: profile.data.phone,
-    isAdmin: profile.data.role === "admin",
     joinedAt: profile.data.created_at,
     lastSignInAt: authUser.data.user?.last_sign_in_at ?? null,
     payment: all.find((p) => p.status === "paid") ?? null,

@@ -285,6 +285,15 @@ test.describe("guards", () => {
     await expect(page).toHaveURL("/");
   });
 
+  test("admin: learner pages → /admin", async ({ page }) => {
+    await signIn(page, "admin@test.local", "password123");
+    await expect(page).toHaveURL("/admin");
+    for (const path of ["/", "/profile", "/my-courses", "/saved"]) {
+      await page.goto(path);
+      await expect(page).toHaveURL("/admin");
+    }
+  });
+
   test("an unfinished account cannot sign in", async ({ page }) => {
     const user = await createTestUser({ complete: false });
     created.push(user.email);

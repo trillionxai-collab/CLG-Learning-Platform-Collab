@@ -1,4 +1,4 @@
-# Launch checklist: learn.cannalogic.in
+# Launch checklist: partner.cannalogic.in
 
 Manual steps. Nothing here is automated. Items marked "confirm" were not verified when this was written; check them in the dashboard.
 
@@ -6,7 +6,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 - [ ] Project in ap-south-1 on the **Pro plan** (needed for 1 GB files)
 - [ ] Link the CLI to it and apply the migrations: `supabase link`, then `supabase db push` (this also raises the `thumbnails` bucket limit to 5 MB, migration `20261211120000_thumbnail_sources`)
-- [ ] Site URL set to `https://learn.cannalogic.in`
+- [ ] Site URL set to `https://partner.cannalogic.in`
 - [ ] Storage, Settings: global file size limit 1 GB (local `supabase/config.toml` already has `1GiB`; the hosted project has its own setting)
 - [ ] Auth, Hooks: enable the custom access token hook, `public.custom_access_token_hook`
 - [x] Custom SMTP on: Hostinger mailbox `noreply@cannalogic.in`, host `smtp.hostinger.com` (without it, Supabase only emails org team members and the templates cannot be edited)
@@ -16,7 +16,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Auth, Sign In / Providers, Email: **Allow new users to sign up is OFF**. Accounts are created only by the server, after the WhatsApp code; with it on, anyone with the anon key could create accounts through Supabase directly. Turn it off only **after** the single-page sign-up is deployed (the old sign-up pages need it on)
 - [ ] Auth, Email: OTP length is **6** and OTP expiry is **3600** seconds (the UI accepts exactly 6 digits and the email template says the code expires in 1 hour)
 - [ ] Asymmetric JWT signing keys enabled, so `getClaims` verifies tokens locally instead of calling the auth server (confirm where this lives in the dashboard: Project Settings, JWT Keys)
-- [ ] First admin made, with no email code: Authentication, Users, Add user, Create new user (email + password, **Auto Confirm User** ticked). Then in the SQL editor: `update profiles set role = 'admin', full_name = 'Admin', signup_completed_at = now(), email_verified_at = now() where email = lower('…');` (without `signup_completed_at` the app sends them to the sign-up form). They sign in with that email and password. For an existing account, the role reaches the token at its next refresh, so sign out and in again.
+- [ ] First admin made, with no email code: Authentication, Users, Add user, Create new user (email + password, **Auto Confirm User** ticked). Then in the SQL editor: `update profiles set role = 'admin', full_name = 'Admin', signup_completed_at = now(), email_verified_at = now() where email = lower('…');` (without `signup_completed_at` the app sends them to the sign-up form). They sign in with that email and password. For an existing account, the role reaches the token at its next refresh, so sign out and in again. Use a separate account for admin work: an admin has no learner pages and is not listed in Users. The admin changes their email or mobile under Admin profile, Email & Mobile.
 
 ## Sign-up abuse
 
@@ -41,7 +41,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Embed view token authentication on
 - [ ] MediaCage Basic on (CDN token authentication stays off: Bunny doesn't allow it together with DRM)
 - [ ] Direct play off; MP4 fallback and "Serve original files" off; resolutions 240p to 720p
-- [ ] Allowed referrer `learn.cannalogic.in`
+- [ ] Allowed referrer `partner.cannalogic.in`
 - [ ] "Keep original files" on
 - [ ] India coverage in the Standard network
 - [ ] Confirmed with Bunny support (email) that cannabis-education content is allowed
@@ -50,7 +50,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 - [ ] Live keys created
 - [ ] Payment capture set to **automatic**
-- [ ] Webhook at `https://learn.cannalogic.in/api/webhooks/razorpay` for `payment.captured`, with its secret (`RAZORPAY_WEBHOOK_SECRET`)
+- [ ] Webhook at `https://partner.cannalogic.in/api/webhooks/razorpay` for `payment.captured`, with its secret (`RAZORPAY_WEBHOOK_SECRET`)
 - [ ] Account confirmed approved for the course business
 - [ ] Confirm with Razorpay whether account activation needs the Terms, Privacy and Refund pages to be live with real text (it normally does), and whether they want to review the page URLs
 
@@ -58,11 +58,11 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 - [ ] Project region `bom1`
 - [ ] `NEXT_PUBLIC_*` variables are baked into the build, so changing one in Vercel needs a redeploy (a new build), not just a restart
-- [ ] Every variable from `.env.example` set for Production (`RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID` must be the same live key; `NEXT_PUBLIC_SITE_URL=https://learn.cannalogic.in`)
+- [ ] Every variable from `.env.example` set for Production (`RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID` must be the same live key; `NEXT_PUBLIC_SITE_URL=https://partner.cannalogic.in`)
 - [ ] Services can be connected one at a time, Supabase first: each variable is checked only when it is used. Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) is enough for sign-in, Discover and the admin pages; Bunny (`BUNNY_LIBRARY_ID`, `BUNNY_API_KEY`, `BUNNY_TOKEN_KEY`) is needed for video upload, lesson playback and the sign-in guide video; Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) is needed for checkout and the payment webhook; WhatsApp (`WHATSAPP_OTP_WEBHOOK_URL`, `PHONE_CODE_SECRET`) is needed for sign-up and for password reset by mobile
 - [ ] `RAZORPAY_API_BASE` and `BUNNY_API_BASE` are **not** set in production (test-only overrides for local mock servers)
 - [ ] Node.js 22 (supabase-js needs 22+). `package.json` has `engines.node "22.x"`, which Vercel follows; confirm the project setting (Settings, Build and Deployment, Node.js Version) shows 22.x. Locally, `mise.toml` pins Node 22.22.2
-- [ ] Domain `learn.cannalogic.in` added, with a CNAME at GoDaddy
+- [x] Domain `partner.cannalogic.in` added, with a CNAME at GoDaddy (live 2026-12-25; the CNAME and HTTPS already work)
 - [ ] Vercel Firewall: a rate-limit rule on POST requests to `/auth` (sign-up, sign-in, password reset)
 - [ ] Check whether Supabase Auth's per-IP rate limits see the real client IP when calls come from the server (they may all appear to come from Vercel's IP, so one user could exhaust the limit for everyone)
 

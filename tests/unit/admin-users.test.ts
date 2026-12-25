@@ -130,3 +130,18 @@ describe("listUsers", () => {
     expect(rpc).toHaveBeenLastCalledWith("admin_list_users", expect.objectContaining({ p_off: 0 }));
   });
 });
+
+describe("getUserDetail", () => {
+  it("treats an admin account as not found and reads nothing else", async () => {
+    requireAdmin.mockResolvedValue();
+    const data = { id: ID, role: "admin", email: "a@x.test", full_name: null, phone: null, created_at: "2026-12-01T00:00:00Z" };
+    const from = vi.fn(() => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error: null }) }) }) }));
+    const getUserById = vi.fn();
+    createAdminClient.mockReturnValue({ from, auth: { admin: { getUserById } } });
+    const { getUserDetail } = await import("@/lib/admin-users");
+
+    await expect(getUserDetail(ID)).resolves.toBeNull();
+    expect(from).toHaveBeenCalledTimes(1);
+    expect(getUserById).not.toHaveBeenCalled();
+  });
+});

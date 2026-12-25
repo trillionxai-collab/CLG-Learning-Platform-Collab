@@ -10,6 +10,7 @@ import {
   verifyEmailChange,
   verifyPhoneChange,
 } from "@/app/(learner)/actions";
+import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { formatIndianMobile, normalizeIndianMobile } from "@/lib/phone";
 import { uploadFile } from "@/lib/storage";
@@ -46,6 +47,9 @@ const typedMobile = (e164: string | null) => (e164 ? formatIndianMobile(e164).re
  * Name and photo save at once. A new mobile moves on to a step that asks for
  * the code sent to it on WhatsApp; a new email then to a step that asks for
  * the code sent to each address.
+ *
+ * `contactOnly` is the admin profile's version: a settings row that changes
+ * only the mobile and email, with the same checks.
  */
 export function EditProfile({
   userId,
@@ -54,6 +58,7 @@ export function EditProfile({
   emailVerified,
   phone,
   avatarUrl,
+  contactOnly = false,
 }: {
   userId: string;
   fullName: string;
@@ -63,6 +68,7 @@ export function EditProfile({
   /** E.164, or null when there is none. */
   phone: string | null;
   avatarUrl: string | null;
+  contactOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("edit");
@@ -197,60 +203,79 @@ export function EditProfile({
 
   const previewSrc = photo?.preview ?? avatarUrl;
   const initial = (name || email).trim().charAt(0).toUpperCase() || "?";
+  const title = contactOnly ? "Email & Mobile" : "Edit Profile";
 
   return (
     <>
-      <button type="button" onClick={openDialog} className={`w-full ${secondaryButton}`}>
-        Edit Profile
-      </button>
+      {contactOnly ? (
+        <button
+          type="button"
+          onClick={openDialog}
+          className="flex w-full items-center justify-between gap-gutter-md p-gutter-md text-left hover:bg-surface-container-low"
+        >
+          <span className="flex items-center gap-gutter-sm">
+            <Icon name="mail" className="text-title-md text-on-surface-variant" />
+            <span className="font-body text-body-md text-on-surface">{title}</span>
+          </span>
+          <Icon name="chevron_right" className="text-title-md text-on-surface-variant" />
+        </button>
+      ) : (
+        <button type="button" onClick={openDialog} className={`w-full ${secondaryButton}`}>
+          {title}
+        </button>
+      )}
 
-      <Modal open={open} title="Edit Profile" onClose={() => setOpen(false)}>
+      <Modal open={open} title={title} onClose={() => setOpen(false)}>
         {step === "edit" ? (
           <form onSubmit={save} className="flex flex-col gap-gutter-md">
-            <div className="flex items-center gap-gutter-md">
-              <span className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-on-primary">
-                {previewSrc ? (
-                  <Image src={previewSrc} alt="Profile preview" fill unoptimized className="object-cover" />
-                ) : (
-                  <span className="font-title text-title-md">{initial}</span>
+            {!contactOnly && (
+              <>
+                <div className="flex items-center gap-gutter-md">
+                  <span className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-on-primary">
+                    {previewSrc ? (
+                      <Image src={previewSrc} alt="Profile preview" fill unoptimized className="object-cover" />
+                    ) : (
+                      <span className="font-title text-title-md">{initial}</span>
+                    )}
+                  </span>
+                  <div className="flex min-w-0 flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-on-surface">
+                      Profile Photo <span className="font-normal text-on-surface-variant">(Optional)</span>
+                    </span>
+                    <label className="w-fit cursor-pointer rounded-full bg-surface-container px-gutter-sm py-1 font-label text-label-sm text-on-surface hover:bg-surface-container-high">
+                      Upload
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        aria-label="Upload photo"
+                        className="sr-only"
+                        onChange={(event) => {
+                          choosePhoto(event.target.files?.[0]);
+                          event.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+                {photoError && (
+                  <p role="alert" className="font-body text-body-sm text-error">
+                    {photoError}
+                  </p>
                 )}
-              </span>
-              <div className="flex min-w-0 flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-on-surface">
-                  Profile Photo <span className="font-normal text-on-surface-variant">(Optional)</span>
-                </span>
-                <label className="w-fit cursor-pointer rounded-full bg-surface-container px-gutter-sm py-1 font-label text-label-sm text-on-surface hover:bg-surface-container-high">
-                  Upload
+
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-on-surface">Full Name</span>
                   <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    aria-label="Upload photo"
-                    className="sr-only"
-                    onChange={(event) => {
-                      choosePhoto(event.target.files?.[0]);
-                      event.target.value = "";
-                    }}
+                    type="text"
+                    value={name}
+                    required
+                    maxLength={100}
+                    onChange={(event) => setName(event.target.value)}
+                    className={inputClass}
                   />
                 </label>
-              </div>
-            </div>
-            {photoError && (
-              <p role="alert" className="font-body text-body-sm text-error">
-                {photoError}
-              </p>
+              </>
             )}
-
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-on-surface">Full Name</span>
-              <input
-                type="text"
-                value={name}
-                required
-                maxLength={100}
-                onChange={(event) => setName(event.target.value)}
-                className={inputClass}
-              />
-            </label>
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md text-on-surface">Mobile Number</span>
               <input

@@ -85,6 +85,11 @@ export async function proxy(request: NextRequest) {
     return redirectTo(isAdmin ? "/admin" : "/");
   }
 
+  // An admin account is not a learner: no learner pages for it.
+  if (isAdmin && !under(path, "/admin") && !isAuthPath && !isLegal) {
+    return redirectTo("/admin");
+  }
+
   if (under(path, "/admin") && !isAdmin) {
     return redirectTo("/");
   }

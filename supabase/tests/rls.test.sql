@@ -7,7 +7,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(174);
+select plan(179);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures (as postgres)
@@ -609,9 +609,11 @@ delete from public.purchases;
 update public.profiles set created_at = now() - interval '30 days';
 update public.profiles set created_at = now() - interval '1 day' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
 update public.profiles set created_at = now() - interval '8 days' where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+update public.profiles set created_at = now() - interval '1 day' where id = 'aaaaaaaa-0000-0000-0000-000000000003';
 
 -- Learner A: P1 done, P2 started, P3 (draft lesson) done -> 1 of 2 published = 50.
--- Learner B: P1 and P2 done -> 100. Admin T: P1 done -> 50. Mean 66.67 -> 67.
+-- Learner B: P1 and P2 done -> 100. Mean 75. Admin T: P1 done, but admins are
+-- not learners, so T is in none of the numbers below.
 -- Learner A also has progress only on a draft lesson of course P (P3): ignored.
 insert into public.lesson_progress (user_id, lesson_id, completed_at, updated_at) values
   ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', now() - interval '3 hours', now()),
@@ -629,25 +631,26 @@ insert into public.purchases (user_id, razorpay_order_id, amount_paise) values
   ('aaaaaaaa-0000-0000-0000-000000000003', 'order_ov_t', 19900);
 
 insert into public.certificates (user_id, course_id, credential_id, name_on_certificate, course_title, lesson_count, duration_seconds, issued_at) values
-  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-OV', 'Learner B', 'Published', 2, 600, now() - interval '30 minutes');
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-OV', 'Learner B', 'Published', 2, 600, now() - interval '30 minutes'),
+  ('aaaaaaaa-0000-0000-0000-000000000003', 'cccccccc-0000-0000-0000-000000000001', 'TEST-CERT-OV-T', 'Admin T', 'Published', 2, 600, now() - interval '40 minutes');
 
 select is(
   (select to_jsonb(s) from public.admin_overview_stats() s),
   jsonb_build_object(
-    'total_users', (select count(*)::int from public.profiles),
+    'total_users', (select count(*)::int from public.profiles where role <> 'admin'),
     'new_this_week', 1,
     'paid_users', 1,
     'published_courses', (select count(*)::int from public.courses where status = 'published'),
     'published_lessons', (select count(*)::int from public.lessons where status = 'published'),
     'draft_lessons', (select count(*)::int from public.lessons where status = 'draft'),
-    'avg_completion_percent', 67
+    'avg_completion_percent', 75
   ),
   'admin_overview_stats: counts, paid users (not duplicates) and rounded mean completion over published lessons'
 );
 
 select is((select count(*)::int from public.admin_recent_activity(100)), 
-  (select count(*)::int from public.profiles) + 2 + 5 + 1,
-  'activity has every signup, paid and duplicate payment (not the unpaid order), completion and certificate');
+  (select count(*)::int from public.profiles where role <> 'admin') + 2 + 4 + 1,
+  'activity has every learner signup, completion and certificate, and paid and duplicate payments (not the unpaid order)');
 select is((select count(*)::int from public.admin_recent_activity(2)), 2, 'activity honours lim');
 select is((select count(*)::int from public.admin_recent_activity(0)), 0, 'activity with lim 0 is empty');
 select is(
@@ -697,7 +700,7 @@ select is(
 
 select is(
   (select to_jsonb(t) - 'id' - 'thumbnail_path' from public.admin_top_courses(10) t where slug = 'test-published'),
-  jsonb_build_object('slug', 'test-published', 'title', 'Published', 'lesson_count', 2, 'learners', 3, 'avg_completion_percent', 67),
+  jsonb_build_object('slug', 'test-published', 'title', 'Published', 'lesson_count', 2, 'learners', 2, 'avg_completion_percent', 75),
   'admin_top_courses: learners with progress and rounded mean completion for a published course'
 );
 select is(
@@ -711,6 +714,27 @@ select is(
   'admin_top_courses ranks by learners and honours lim'
 );
 
+select is(
+  (select count(*)::int from public.admin_recent_activity(100) where actor_name in ('admin.t', 'Test Admin')),
+  0,
+  'activity leaves out admin signups, completions and certificates'
+);
+
+-- A payment is a money record: it stays in the feed whoever made it.
+insert into public.purchases (user_id, razorpay_order_id, razorpay_payment_id, amount_paise, status, paid_at) values
+  ('aaaaaaaa-0000-0000-0000-000000000003', 'order_ov_t_paid', 'pay_ov_t', 19900, 'paid', now() - interval '3 hours');
+select is(
+  (select paid_users from public.admin_overview_stats()),
+  1,
+  'an admin''s payment does not count as a paid learner'
+);
+select is(
+  (select count(*)::int from public.admin_recent_activity(100) where kind = 'payment' and actor_name = 'admin.t'),
+  1,
+  'an admin''s payment is still in the activity feed'
+);
+delete from public.purchases where razorpay_order_id = 'order_ov_t_paid';
+
 -- ---------------------------------------------------------------------------
 -- Admin content (AD2): stats, free preview, reorder
 -- ---------------------------------------------------------------------------
@@ -721,7 +745,7 @@ select is(
      and id in ('11111111-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000002',
                 '11111111-0000-0000-0000-000000000003', '11111111-0000-0000-0000-000000000004')),
   jsonb_build_object(
-    '11111111-0000-0000-0000-000000000001', 3,
+    '11111111-0000-0000-0000-000000000001', 2,
     '11111111-0000-0000-0000-000000000002', 2,
     '11111111-0000-0000-0000-000000000003', 1,
     '11111111-0000-0000-0000-000000000004', 0),
@@ -867,8 +891,8 @@ select is(
   array['u3@list.test', 'u2@list.test', 'u1@list.test'],
   'admin_list_users orders newest sign-ups first'
 );
-select is((select count(*)::int from public.admin_list_users('', 'all', 25, 0)), (select count(*)::int from public.profiles), 'an empty search lists everyone');
-select is((select count(*)::int from public.admin_list_users(null, 'all', 25, 0)), (select count(*)::int from public.profiles), 'a null search lists everyone');
+select is((select count(*)::int from public.admin_list_users('', 'all', 25, 0)), (select count(*)::int from public.profiles where role <> 'admin'), 'an empty search lists every learner');
+select is((select count(*)::int from public.admin_list_users(null, 'all', 25, 0)), (select count(*)::int from public.profiles where role <> 'admin'), 'a null search lists every learner');
 
 -- % and _ in the search text are literal characters, not wildcards.
 select is((select count(*)::int from public.admin_list_users('%', 'all', 25, 0)), 1, 'a % in the search matches only a name that contains %');
@@ -888,9 +912,14 @@ select is(
   'free tab: everyone else'
 );
 select is(
-  (select has_access from public.admin_list_users('admin.t@example.com', 'all', 25, 0)),
-  true,
-  'an admin has access, like has_platform_access()'
+  (select count(*)::int from public.admin_list_users('admin.t@example.com', 'all', 25, 0)),
+  0,
+  'an admin is not listed, even when searched by email'
+);
+select is(
+  (select count(*)::int from public.admin_list_users('+919000000001', 'all', 25, 0)),
+  0,
+  'an admin is not found by mobile either'
 );
 select is(
   (select count(*)::int from public.admin_list_users('', 'paid', 25, 0)) + (select count(*)::int from public.admin_list_users('', 'free', 25, 0)),
@@ -903,6 +932,14 @@ select is((select count(*)::int from public.admin_list_users('@list.test', 'all'
 select is((select array_agg(distinct total) from public.admin_list_users('@list.test', 'all', 2, 0)), array[3::bigint], 'total counts all matches, not the page');
 select is((select array_agg(email order by created_at desc) from public.admin_list_users('@list.test', 'all', 2, 2) r join public.profiles p using (id, email)), array['u1@list.test'], 'second page holds the rest');
 select is((select count(*)::int from public.admin_list_users('@list.test', 'all', 2, 6)), 0, 'a page past the end is empty');
+
+update public.profiles set role = 'learner' where id = 'aaaaaaaa-0000-0000-0000-000000000003';
+select is(
+  (select count(*)::int from public.admin_list_users('admin.t@example.com', 'all', 25, 0)),
+  1,
+  'a demoted admin is listed again'
+);
+update public.profiles set role = 'admin' where id = 'aaaaaaaa-0000-0000-0000-000000000003';
 
 select * from finish();
 rollback;

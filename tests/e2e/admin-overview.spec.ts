@@ -1,6 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
-import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
+import {
+  adminClient,
+  createTestUser,
+  deleteUsersByEmail,
+  grantAccess,
+  revokeAccess,
+  uniqueEmail,
+  uniquePhone,
+} from "../helpers/db";
+import { waitForCode } from "../helpers/mail";
+import { countWhatsApp, waitForWhatsAppCode } from "../helpers/whatsapp";
 
 /**
  * Admin shell, Overview (AD1) and Admin profile (AD7). Seed admin
@@ -192,4 +202,44 @@ test("the admin profile shows the account, changes the password and signs out", 
   await page.goto("/admin/profile");
   await page.getByRole("button", { name: "Sign Out" }).click();
   await expect(page).toHaveURL(/\/auth/);
+});
+
+test("the admin adds a mobile and changes the email from the profile", async ({ page }) => {
+  const user = await createTestUser();
+  cleanup.push(() => deleteUsersByEmail([user.email]));
+  // Not a superstring of the old address: the mail catcher matches recipients by substring.
+  const newEmail = uniqueEmail("changed");
+  cleanup.push(() => deleteUsersByEmail([newEmail]));
+  await db().from("profiles").update({ role: "admin", phone: null }).eq("id", user.id);
+  await signIn(page, user.email);
+  await page.goto("/admin/profile");
+  await expect(page.getByText("No mobile added")).toBeVisible();
+
+  const open = page.getByRole("button", { name: "Email & Mobile" });
+  const dialog = page.getByRole("dialog", { name: "Email & Mobile" });
+  await open.click();
+  await expect(dialog.getByLabel("Full Name")).toHaveCount(0);
+  await expect(dialog.getByLabel("Upload photo")).toHaveCount(0);
+
+  const phone = uniquePhone();
+  const sent = await countWhatsApp(phone.e164);
+  await dialog.getByPlaceholder("98765 43210").fill(phone.typed);
+  await dialog.getByLabel("Current Password").fill(user.password);
+  await dialog.getByRole("button", { name: "Save Changes" }).click();
+  await dialog.getByLabel(/Code sent on WhatsApp/).fill(await waitForWhatsAppCode(phone.e164, sent));
+  await dialog.getByRole("button", { name: "Confirm Mobile" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(`+91 ${phone.typed}`)).toBeVisible();
+
+  await open.click();
+  await dialog.getByLabel("Email").fill(newEmail);
+  await dialog.getByRole("button", { name: "Save Changes" }).click();
+  await dialog.getByLabel(`Code sent to ${user.email}`).fill(await waitForCode(user.email));
+  await dialog.getByLabel(`Code sent to ${newEmail}`).fill(await waitForCode(newEmail));
+  await dialog.getByRole("button", { name: "Confirm Email" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(newEmail, { exact: true })).toBeVisible();
+
+  const { data } = await db().from("profiles").select("email, phone").eq("id", user.id).single();
+  expect(data).toEqual({ email: newEmail, phone: phone.e164 });
 });
