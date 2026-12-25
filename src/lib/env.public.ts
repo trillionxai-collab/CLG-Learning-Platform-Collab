@@ -47,6 +47,7 @@ export const publicReaders = {
   NEXT_PUBLIC_GUIDE_VIDEO_ID: () => process.env.NEXT_PUBLIC_GUIDE_VIDEO_ID,
   NEXT_PUBLIC_RAZORPAY_KEY_ID: () => process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
   NEXT_PUBLIC_SITE_URL: () => process.env.NEXT_PUBLIC_SITE_URL,
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: () => process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
 };
 
 export const publicOptional = [
@@ -54,6 +55,8 @@ export const publicOptional = [
   "NEXT_PUBLIC_GUIDE_VIDEO_ID",
   // Not read anywhere yet.
   "NEXT_PUBLIC_SITE_URL",
+  // When empty the forms show no CAPTCHA.
+  "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
 ] as const;
 
 export const publicEnv = createEnv(publicReaders, publicOptional);

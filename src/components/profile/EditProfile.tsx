@@ -5,11 +5,14 @@ import { useState, type FormEvent } from "react";
 import {
   setAvatar,
   startEmailChange,
+  startEmailRecovery,
   startPhoneChange,
   updateProfile,
   verifyEmailChange,
+  verifyEmailRecovery,
   verifyPhoneChange,
 } from "@/app/(learner)/actions";
+import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { formatIndianMobile, normalizeIndianMobile } from "@/lib/phone";
@@ -35,18 +38,39 @@ function newAvatarName(extension: string): string {
   return `${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}.${extension}`;
 }
 
-type Step = "edit" | "phone" | "verify";
+type Step = "edit" | "phone" | "verify" | "recover" | "recover-code";
 
 const INVALID_PHONE = "Enter a valid 10-digit Indian mobile number.";
 
 /** `+919876543210` as typed in the field: `98765 43210`. */
 const typedMobile = (e164: string | null) => (e164 ? formatIndianMobile(e164).replace(/^\+91 /, "") : "");
 
+/** The 4-digit code sent on WhatsApp to `to` (E.164). */
+function WhatsAppCodeField({ to, value, onChange }: { to: string; value: string; onChange: (code: string) => void }) {
+  return (
+    <label className="flex flex-col gap-gutter-xs">
+      <span className="font-label text-label-md text-on-surface">Code sent on WhatsApp to {formatIndianMobile(to)}</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]{4}"
+        maxLength={4}
+        required
+        value={value}
+        onChange={(event) => onChange(event.target.value.replace(/\D/g, ""))}
+        className={`${inputClass} font-mono tracking-widest`}
+      />
+    </label>
+  );
+}
+
 /**
  * "Edit Profile" button and dialog (Stitch 6): photo, name, mobile and email.
  * Name and photo save at once. A new mobile moves on to a step that asks for
  * the code sent to it on WhatsApp; a new email then to a step that asks for
- * the code sent to each address.
+ * the code sent to each address. Someone who can't open their old (verified)
+ * email proves it is them with their password and a WhatsApp code instead.
  *
  * `contactOnly` is the admin profile's version: a settings row that changes
  * only the mobile and email, with the same checks.
@@ -83,6 +107,8 @@ export function EditProfile({
   const [busy, setBusy] = useState(false);
   const [codes, setCodes] = useState({ current: "", next: "" });
   const [confirmed, setConfirmed] = useState<string[]>([]);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const captcha = useCaptcha();
 
   function openDialog() {
     setName(fullName);
@@ -95,6 +121,7 @@ export function EditProfile({
     setError(null);
     setCodes({ current: "", next: "" });
     setConfirmed([]);
+    captcha.reset();
     setStep("edit");
     setOpen(true);
   }
@@ -121,6 +148,44 @@ export function EditProfile({
     setStep("verify");
   }
 
+  /** Recovery needs a verified email to be locked out of, and a mobile to prove it with. */
+  const canRecover = emailVerified && phone !== null;
+
+  function beginRecovery() {
+    setError(null);
+    setPassword("");
+    setPhoneCode("");
+    setRecoveryEmail(emailChanged() ? newEmail.trim() : "");
+    setStep("recover");
+  }
+
+  /** Runs one recovery request: shows its error, or calls `done`. */
+  async function submitRecovery(
+    event: FormEvent,
+    request: () => Promise<{ ok: true } | { ok: false; error: string }>,
+    done: () => void,
+  ) {
+    event.preventDefault();
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await request();
+      if (!result.ok) return setError(result.error);
+      done();
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const recoveryLink = canRecover && (
+    <button type="button" onClick={beginRecovery} className="w-fit font-label text-label-md text-primary hover:underline">
+      I can&apos;t access my old email
+    </button>
+  );
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || photoError) return;
@@ -142,7 +207,8 @@ export function EditProfile({
         if (!saved.ok) return setError(saved.error);
       }
       if (target && target !== phone) {
-        const started = await startPhoneChange({ phone: target, password });
+        const started = await startPhoneChange({ phone: target, password, captchaToken: captcha.token });
+        captcha.reset();
         if (!started.ok) return setError(started.error);
         setStep("phone");
         return;
@@ -307,6 +373,7 @@ export function EditProfile({
                     Needed to change your mobile number.
                   </span>
                 </label>
+                <TurnstileField {...captcha.field} />
               </>
             )}
             <label className="flex flex-col gap-gutter-xs">
@@ -324,6 +391,7 @@ export function EditProfile({
                   : "Your email isn't verified yet, so it changes straight away. You can verify it from your profile."}
               </span>
             </label>
+            {recoveryLink}
 
             {error && (
               <p role="alert" className="font-body text-body-sm text-error">
@@ -334,7 +402,11 @@ export function EditProfile({
               <button type="button" onClick={() => setOpen(false)} className={secondaryButton}>
                 Cancel
               </button>
-              <button type="submit" disabled={busy || photoError !== null} className={primaryButton}>
+              <button
+                type="submit"
+                disabled={busy || photoError !== null || (mobileChanging && !captcha.ready)}
+                className={primaryButton}
+              >
                 {busy ? "Saving…" : "Save Changes"}
               </button>
             </div>
@@ -342,22 +414,7 @@ export function EditProfile({
         ) : step === "phone" ? (
           <form onSubmit={confirmPhone} className="flex flex-col gap-gutter-md">
             <h3 className="font-title text-title-md text-on-surface">Confirm your new mobile</h3>
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-on-surface">
-                Code sent on WhatsApp to {formatIndianMobile(newPhone() ?? "")}
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{4}"
-                maxLength={4}
-                required
-                value={phoneCode}
-                onChange={(event) => setPhoneCode(event.target.value.replace(/\D/g, ""))}
-                className={`${inputClass} font-mono tracking-widest`}
-              />
-            </label>
+            <WhatsAppCodeField to={newPhone() ?? ""} value={phoneCode} onChange={setPhoneCode} />
             {error && (
               <p role="alert" className="font-body text-body-sm text-error">
                 {error}
@@ -383,7 +440,7 @@ export function EditProfile({
               </button>
             </div>
           </form>
-        ) : (
+        ) : step === "verify" ? (
           <form onSubmit={confirmEmail} className="flex flex-col gap-gutter-md">
             <h3 className="font-title text-title-md text-on-surface">Confirm your new email</h3>
             <p className="font-body text-body-md text-on-surface-variant">
@@ -410,6 +467,7 @@ export function EditProfile({
                 />
               </label>
             ))}
+            {recoveryLink}
             {error && (
               <p role="alert" className="font-body text-body-sm text-error">
                 {error}
@@ -421,6 +479,101 @@ export function EditProfile({
               </button>
               <button type="submit" disabled={busy} className={primaryButton}>
                 {busy ? "Checking…" : "Confirm Email"}
+              </button>
+            </div>
+          </form>
+        ) : step === "recover" ? (
+          <form
+            onSubmit={(event) =>
+              submitRecovery(
+                event,
+                () => startEmailRecovery({ newEmail: recoveryEmail, password }),
+                () => setStep("recover-code"),
+              )
+            }
+            className="flex flex-col gap-gutter-md"
+          >
+            <h3 className="font-title text-title-md text-on-surface">Change your email without the old one</h3>
+            <p className="font-body text-body-md text-on-surface-variant">
+              We&apos;ll send a code on WhatsApp to your mobile, {formatIndianMobile(phone ?? "")}. Your new email starts
+              as unverified, and you can verify it from your profile.
+            </p>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-on-surface">New Email</span>
+              <input
+                type="email"
+                required
+                value={recoveryEmail}
+                onChange={(event) => setRecoveryEmail(event.target.value)}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-on-surface">Current Password</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className={inputClass}
+              />
+            </label>
+            {error && (
+              <p role="alert" className="font-body text-body-sm text-error">
+                {error}
+              </p>
+            )}
+            <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setPassword("");
+                  setStep("edit");
+                }}
+                className={secondaryButton}
+              >
+                Back
+              </button>
+              <button type="submit" disabled={busy} className={primaryButton}>
+                {busy ? "Sending…" : "Send WhatsApp Code"}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form
+            onSubmit={(event) =>
+              submitRecovery(
+                event,
+                () => verifyEmailRecovery({ code: phoneCode }),
+                () => setOpen(false),
+              )
+            }
+            className="flex flex-col gap-gutter-md"
+          >
+            <h3 className="font-title text-title-md text-on-surface">Confirm it&apos;s you</h3>
+            <WhatsAppCodeField to={phone ?? ""} value={phoneCode} onChange={setPhoneCode} />
+            {error && (
+              <p role="alert" className="font-body text-body-sm text-error">
+                {error}
+              </p>
+            )}
+            <p className="font-body text-body-sm text-on-surface-variant">No code? Go back and send it again.</p>
+            <div className="flex items-center justify-end gap-gutter-sm pt-gutter-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setPhoneCode("");
+                  setStep("recover");
+                }}
+                className={secondaryButton}
+              >
+                Back
+              </button>
+              <button type="submit" disabled={busy} className={primaryButton}>
+                {busy ? "Checking…" : "Change Email"}
               </button>
             </div>
           </form>

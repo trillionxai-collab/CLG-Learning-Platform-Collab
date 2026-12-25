@@ -15,6 +15,7 @@
     "db:test": "supabase test db"
   },
   "dependencies": {
+    "@marsidev/react-turnstile": "^1.7.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "idb-keyval": "^6.3.0",

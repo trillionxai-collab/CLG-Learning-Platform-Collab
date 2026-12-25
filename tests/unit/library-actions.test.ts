@@ -61,8 +61,12 @@ const phoneCodes = {
   signPhoneChange: (userId: string, phone: string) => `${phone}.signed-for-${userId}`,
   readPhoneChange: (userId: string, value: string | undefined) =>
     value?.endsWith(`.signed-for-${userId}`) ? value.split(".")[0] : null,
+  signEmailRecovery: (userId: string, email: string) => `${email}|signed-for-${userId}`,
+  readEmailRecovery: (userId: string, value: string | undefined) =>
+    value?.endsWith(`|signed-for-${userId}`) ? value.split("|")[0] : null,
 };
 const checkPassword = vi.fn();
+const verifyCaptcha = vi.fn();
 const cookieJar = new Map<string, string>();
 const cookieStore = {
   get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name)! } : undefined),
@@ -73,6 +77,7 @@ const cookieStore = {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/phone-codes", () => phoneCodes);
 vi.mock("@/lib/password-check", () => ({ checkPassword }));
+vi.mock("@/lib/turnstile", () => ({ verifyCaptcha }));
 vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -98,6 +103,7 @@ beforeEach(() => {
   phoneCodes.checkPhoneCode.mockReset().mockResolvedValue("ok");
   phoneCodes.clearPhoneCode.mockReset().mockResolvedValue(undefined);
   checkPassword.mockReset().mockResolvedValue("ok");
+  verifyCaptcha.mockReset().mockResolvedValue(true);
   cookieJar.clear();
 });
 
@@ -208,8 +214,8 @@ describe("toggleSaved", () => {
   });
 });
 
-const verifiedProfile = { data: { email_verified_at: "2026-12-01T00:00:00Z" } };
-const unverifiedProfile = { data: { email_verified_at: null } };
+const verifiedProfile = { data: { email: "me@test.local", email_verified_at: "2026-12-01T00:00:00Z" } };
+const unverifiedProfile = { data: { email: "me@test.local", email_verified_at: null } };
 const free = { data: null, error: null };
 
 describe("startEmailChange", () => {
@@ -242,6 +248,14 @@ describe("startEmailChange", () => {
     expect((await startEmailChange({ newEmail: "ME@test.local" })).ok).toBe(false);
     expect(auth.updateUser).not.toHaveBeenCalled();
     expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it("knows the current address from the account, not from a session token that may be old", async () => {
+    auth.getClaims.mockResolvedValue({ data: { claims: { sub: USER, email: "before@test.local" } } });
+    results["profiles.maybeSingle"] = [verifiedProfile, free];
+    const { startEmailChange } = await import("@/app/(learner)/actions");
+    expect(await startEmailChange({ newEmail: "before@test.local" })).toEqual({ ok: true });
+    expect(auth.updateUser).toHaveBeenCalledWith({ email: "before@test.local" });
   });
 
   it.each([
@@ -393,9 +407,9 @@ describe("verifyEmailChange", () => {
 
 describe("startPhoneChange", () => {
   beforeEach(() => {
-    auth.getClaims.mockResolvedValue({ data: { claims: { sub: USER, email: "me@test.local" } } });
+    auth.getUser.mockResolvedValue({ data: { user: { id: USER, email: "me@test.local" } }, error: null });
   });
-  const start = async (input: { phone: string; password?: string }) => {
+  const start = async (input: { phone: string; password?: string; captchaToken?: string }) => {
     const { startPhoneChange } = await import("@/app/(learner)/actions");
     return startPhoneChange({ password: "secret-pass", ...input });
   };
@@ -407,12 +421,31 @@ describe("startPhoneChange", () => {
     expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith("+919876543210");
   });
 
+  it("checks the password against the account's email, not a session token that may be old", async () => {
+    auth.getClaims.mockResolvedValue({ data: { claims: { sub: USER, email: "before@test.local" } } });
+    await start({ phone: "9876543210" });
+    expect(checkPassword).toHaveBeenCalledWith("me@test.local", "secret-pass");
+  });
+
   it.each([
     ["wrong", "Incorrect password."],
     ["limited", "Too many attempts. Please wait a minute and try again."],
   ])("sends nothing when the password check is %s", async (result, error) => {
     checkPassword.mockResolvedValue(result);
     expect(await start({ phone: "9876543210" })).toEqual({ ok: false, error });
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+    expect(cookieJar.size).toBe(0);
+  });
+
+  it("checks no password and sends nothing when the CAPTCHA fails", async () => {
+    verifyCaptcha.mockResolvedValue(false);
+    expect(await start({ phone: "9876543210", captchaToken: "tok-1" })).toEqual({
+      ok: false,
+      error: "We couldn't check that you're human. Please try again.",
+    });
+    expect(verifyCaptcha).toHaveBeenCalledWith("tok-1");
+    expect(calls).toEqual([]);
+    expect(checkPassword).not.toHaveBeenCalled();
     expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
     expect(cookieJar.size).toBe(0);
   });
@@ -500,5 +533,150 @@ describe("verifyPhoneChange", () => {
     cookieJar.set("phone_change", `+919876543210.signed-for-${USER}`);
     results["profiles.update"] = { error: { code: "23505", message: "duplicate key" } };
     expect(await verify()).toEqual({ ok: false, error: "This mobile number is already registered." });
+  });
+});
+
+describe("email recovery", () => {
+  const PHONE = "+919812345678";
+  const own = { data: { email: "me@test.local", email_verified_at: "2026-12-01", phone: PHONE } };
+  const free = { data: null };
+  const EXPIRED = "Your email change has expired. Please start again.";
+
+  describe("startEmailRecovery", () => {
+    const start = async (input: { newEmail?: string; password?: string } = {}) => {
+      const { startEmailRecovery } = await import("@/app/(learner)/actions");
+      return startEmailRecovery({ newEmail: "  New@Test.Local ", password: "secret-pass", ...input });
+    };
+    const nothingSent = () => {
+      expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+      expect(cookieJar.size).toBe(0);
+    };
+
+    it("checks the password and sends a code to the mobile on the account", async () => {
+      results["profiles.maybeSingle"] = [own, free];
+      expect(await start()).toEqual({ ok: true });
+      expect(checkPassword).toHaveBeenCalledWith("me@test.local", "secret-pass");
+      expect(cookieJar.get("email_recovery")).toBe(`new@test.local|signed-for-${USER}`);
+      expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith(PHONE);
+      expect(updates()).toEqual([]);
+      expect(updateUserById).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["an invalid address", { newEmail: "nope" }, [own, free], "Enter a valid email address."],
+      ["no password", { password: "" }, [own, free], "Enter your current password."],
+      ["the current address", { newEmail: "ME@test.local" }, [own, free], "That is already your email address."],
+      ["a taken address", {}, [own, { data: { id: "someone" } }], "This email is already registered."],
+      [
+        "an unverified email",
+        {},
+        [{ data: { ...own.data, email_verified_at: null } }, free],
+        "Your email isn't verified, so you can change it directly.",
+      ],
+      ["no mobile", {}, [{ data: { ...own.data, phone: null } }, free], "Add a mobile number to your account first."],
+    ])("sends nothing for %s", async (_label, input, rows, error) => {
+      results["profiles.maybeSingle"] = [...rows];
+      expect(await start(input)).toEqual({ ok: false, error });
+      expect(checkPassword).not.toHaveBeenCalled();
+      nothingSent();
+    });
+
+    it.each([
+      ["wrong", "Incorrect password."],
+      ["limited", "Too many attempts. Please wait a minute and try again."],
+    ])("sends nothing when the password check is %s", async (result, error) => {
+      results["profiles.maybeSingle"] = [own, free];
+      checkPassword.mockResolvedValue(result);
+      expect(await start()).toEqual({ ok: false, error });
+      nothingSent();
+    });
+
+    it("fails closed when a lookup errors", async () => {
+      for (const rows of [[{ error: { message: "db down" } }], [own, { error: { message: "db down" } }]]) {
+        results["profiles.maybeSingle"] = [...rows];
+        expect((await start()).ok).toBe(false);
+      }
+      nothingSent();
+    });
+
+    it("explains a send that did not go", async () => {
+      results["profiles.maybeSingle"] = [own, free];
+      phoneCodes.sendPhoneCode.mockResolvedValue("cooldown");
+      expect(await start()).toEqual({
+        ok: false,
+        error: "A code was sent less than a minute ago. Please wait and try again.",
+      });
+    });
+  });
+
+  describe("verifyEmailRecovery", () => {
+    const verify = async (code = "1234") => {
+      const { verifyEmailRecovery } = await import("@/app/(learner)/actions");
+      return verifyEmailRecovery({ code });
+    };
+    const startedHere = () => cookieJar.set("email_recovery", `new@test.local|signed-for-${USER}`);
+
+    it("marks the email unverified first, then changes it", async () => {
+      startedHere();
+      results["profiles.maybeSingle"] = [own, free];
+      let writesBeforeChange = 0;
+      updateUserById.mockImplementation(async () => {
+        writesBeforeChange = updates().length;
+        return { error: null };
+      });
+      expect(await verify(" 1234 ")).toEqual({ ok: true });
+      expect(phoneCodes.checkPhoneCode).toHaveBeenCalledWith(PHONE, "1234");
+      expect(updates()).toEqual([{ table: "profiles", op: "update", args: [{ email_verified_at: null }] }]);
+      expect(writesBeforeChange).toBe(1);
+      expect(updateUserById).toHaveBeenCalledWith(USER, { email: "new@test.local", email_confirm: true });
+      expect(phoneCodes.clearPhoneCode).toHaveBeenCalledWith(PHONE);
+      expect(cookieJar.size).toBe(0);
+    });
+
+    it("checks no code without a change this user started", async () => {
+      expect(await verify()).toEqual({ ok: false, error: EXPIRED });
+      cookieJar.set("email_recovery", "new@test.local|signed-for-someone-else");
+      expect(await verify()).toEqual({ ok: false, error: EXPIRED });
+      expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
+      expect(updateUserById).not.toHaveBeenCalled();
+    });
+
+    it("checks no code for an address that has been taken since", async () => {
+      startedHere();
+      results["profiles.maybeSingle"] = [own, { data: { id: "someone" } }];
+      expect(await verify()).toEqual({ ok: false, error: "This email is already registered." });
+      expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["wrong", "That code is wrong or has expired."],
+      ["locked", "Too many wrong codes. Please try again tomorrow."],
+    ])("changes nothing on a %s code", async (result, error) => {
+      startedHere();
+      results["profiles.maybeSingle"] = [own, free];
+      phoneCodes.checkPhoneCode.mockResolvedValue(result);
+      expect(await verify()).toEqual({ ok: false, error });
+      expect(updates()).toEqual([]);
+      expect(updateUserById).not.toHaveBeenCalled();
+    });
+
+    it("leaves the email alone when it cannot be marked unverified", async () => {
+      startedHere();
+      results["profiles.maybeSingle"] = [own, free];
+      results["profiles.update"] = { error: { message: "db down" } };
+      expect((await verify()).ok).toBe(false);
+      expect(updateUserById).not.toHaveBeenCalled();
+    });
+
+    it("puts the verified mark back when the change fails", async () => {
+      startedHere();
+      results["profiles.maybeSingle"] = [own, free];
+      updateUserById.mockResolvedValue({ error: { code: "email_exists", message: "taken" } });
+      expect(await verify()).toEqual({ ok: false, error: "This email is already registered." });
+      expect(updates().map((c) => c.args[0])).toEqual([
+        { email_verified_at: null },
+        { email_verified_at: "2026-12-01" },
+      ]);
+    });
   });
 });

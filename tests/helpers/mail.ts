@@ -52,3 +52,17 @@ export async function waitForCode(
   }
   throw new Error(`No code emailed to ${email} within ${timeoutMs} ms`);
 }
+
+/** Waits for an email to `email` with exactly this subject and returns its text and HTML. */
+export async function waitForMail(email: string, subject: string, timeoutMs = 10_000): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for (const { ID } of await search(email)) {
+      const res = await fetch(`${MAILPIT_URL}/api/v1/message/${ID}`);
+      const message = (await res.json()) as { Subject: string; Text: string; HTML: string };
+      if (message.Subject === subject) return `${message.Text}\n${message.HTML}`;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`No "${subject}" email to ${email} within ${timeoutMs} ms`);
+}

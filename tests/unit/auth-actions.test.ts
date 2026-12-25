@@ -11,6 +11,7 @@ const WRONG_CODE = "That code is wrong or has expired.";
 const MOBILE_TAKEN = "This mobile number is already registered. Sign in instead.";
 const EMAIL_TAKEN = "This email is already registered. Sign in instead.";
 const SIGN_IN_AGAIN = "Your account is ready, but we couldn't sign you in. Please sign in.";
+const NOT_HUMAN = "We couldn't check that you're human. Please try again.";
 
 type Row = { data: unknown; error: unknown };
 
@@ -63,6 +64,14 @@ const auth = {
   })),
   signOut: vi.fn(async () => ({ error: null })),
   verifyOtp: vi.fn(async () => ({ error: null as unknown })),
+  updateUser: vi.fn(async () => ({ error: null as unknown })),
+};
+
+const cookieJar = new Map<string, string>();
+const cookieStore = {
+  get: (name: string) => (cookieJar.has(name) ? { name, value: cookieJar.get(name)! } : undefined),
+  set: vi.fn((name: string, value: string) => void cookieJar.set(name, value)),
+  delete: vi.fn((name: string) => void cookieJar.delete(name)),
 };
 
 const phoneCodes = {
@@ -70,12 +79,18 @@ const phoneCodes = {
   checkPhoneCode: vi.fn(async () => "ok"),
   hasPhoneCode: vi.fn(async () => true),
   clearPhoneCode: vi.fn(async () => {}),
+  PASSWORD_RESET_SECONDS: 900,
+  signPasswordReset: (userId: string) => `allowed-${userId}`,
+  checkPasswordReset: (userId: string, value: string | undefined) => value === `allowed-${userId}`,
 };
 
+const turnstile = { verifyCaptcha: vi.fn(async (token: unknown) => token !== "bad") };
+
+vi.mock("@/lib/turnstile", () => turnstile);
 vi.mock("@/lib/phone-codes", () => phoneCodes);
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ auth }) }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }) }));
+vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((to: string) => {
     throw new Error(`REDIRECT ${to}`);
@@ -96,6 +111,7 @@ beforeEach(() => {
   updateError = null;
   updates.length = 0;
   eqs.length = 0;
+  cookieJar.clear();
 });
 
 describe("a failed profile lookup fails closed", () => {
@@ -385,5 +401,87 @@ describe("password reset by mobile", () => {
     });
     expect(admin.auth.admin.generateLink).not.toHaveBeenCalled();
     expect(auth.verifyOtp).not.toHaveBeenCalled();
+  });
+});
+
+describe("CAPTCHA on sends", () => {
+  const signup = { fullName: "Asha Rao", phone: "98123 45678", email: "asha@test.local" };
+
+  it("startSignup looks nothing up and sends nothing when it fails", async () => {
+    expect(await actions.startSignup({ ...signup, captchaToken: "bad" })).toEqual({ ok: false, error: NOT_HUMAN });
+    expect(admin.from).not.toHaveBeenCalled();
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it.each(["98123 45678", "me@test.local"])("startPasswordReset for %s does the same", async (identifier) => {
+    expect(await actions.startPasswordReset({ identifier, captchaToken: "bad" })).toEqual({
+      ok: false,
+      error: NOT_HUMAN,
+    });
+    expect(admin.from).not.toHaveBeenCalled();
+    expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
+    expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it("checks the token the form sent", async () => {
+    lookups = [noProfile, noProfile];
+    await actions.startSignup({ ...signup, captchaToken: "tok-1" });
+    expect(turnstile.verifyCaptcha).toHaveBeenCalledWith("tok-1");
+  });
+});
+
+describe("a new password needs a code just checked", () => {
+  const input = { password: "newpass123", confirm: "newpass123" };
+  const EXPIRED = "Your reset session has expired. Please start again.";
+  const byMobile = { data: { id: "user-1", email: "me@test.local", signup_completed_at: "2026-12-01" }, error: null };
+  const byEmail = (verified: string | null) => ({
+    data: { id: "user-1", signup_completed_at: "2026-12-01", email_verified_at: verified },
+    error: null,
+  });
+
+  it("a signed-in session alone cannot set one", async () => {
+    await expect(actions.setNewPassword(input)).resolves.toEqual({ ok: false, error: EXPIRED });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("nor can a code that was checked for someone else", async () => {
+    cookieJar.set("password_reset", "allowed-user-2");
+    await expect(actions.setNewPassword(input)).resolves.toEqual({ ok: false, error: EXPIRED });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["mobile", "98123 45678", byMobile],
+    ["verified email", "me@test.local", byEmail("2026-12-01")],
+  ])("the right code by %s allows one change", async (_label, identifier, profile) => {
+    lookup = profile;
+    expect(await actions.verifyResetOtp({ identifier, token: "123456" })).toEqual({ ok: true });
+    await expect(actions.setNewPassword(input)).rejects.toThrow("REDIRECT /auth");
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: "newpass123" });
+    expect(cookieJar.size).toBe(0);
+  });
+
+  it("a wrong email code allows nothing", async () => {
+    lookup = byEmail("2026-12-01");
+    auth.verifyOtp.mockResolvedValueOnce({ error: { message: "nope" } });
+    expect((await actions.verifyResetOtp({ identifier: "me@test.local", token: "000000" })).ok).toBe(false);
+    expect(cookieJar.size).toBe(0);
+  });
+
+  it("an unverified email allows nothing, and its code is not used", async () => {
+    lookup = byEmail(null);
+    expect(await actions.verifyResetOtp({ identifier: "me@test.local", token: "123456" })).toEqual({
+      ok: false,
+      error: "This email isn't verified. Use your mobile number to reset.",
+    });
+    expect(auth.verifyOtp).not.toHaveBeenCalled();
+    expect(cookieJar.size).toBe(0);
+  });
+
+  it("can be tried again when Supabase refuses the password", async () => {
+    cookieJar.set("password_reset", "allowed-user-1");
+    auth.updateUser.mockResolvedValueOnce({ error: { code: "same_password" } });
+    expect((await actions.setNewPassword(input)).ok).toBe(false);
+    expect(cookieJar.size).toBe(1);
   });
 });

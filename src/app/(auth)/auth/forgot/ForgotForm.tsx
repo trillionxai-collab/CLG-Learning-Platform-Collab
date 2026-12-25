@@ -2,6 +2,7 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { setNewPassword, startPasswordReset, verifyResetOtp } from "../../actions";
+import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
 import {
   AuthCard,
   AuthHeader,
@@ -33,6 +34,7 @@ export function ForgotForm() {
   // A mobile gets a WhatsApp code, which can be resent after 60 s.
   const byEmail = isEmail(identifier);
   const timer = useResendTimer(byEmail ? 30 : 60);
+  const captcha = useCaptcha();
 
   function run(action: () => Promise<{ ok: true } | { ok: false; error: string }>, next?: Step) {
     setError(null);
@@ -46,7 +48,8 @@ export function ForgotForm() {
   function sendCode(event?: FormEvent) {
     event?.preventDefault();
     run(async () => {
-      const result = await startPasswordReset({ identifier });
+      const result = await startPasswordReset({ identifier, captchaToken: captcha.token });
+      captcha.reset();
       if (result.ok) timer.restart();
       return result;
     }, "code");
@@ -91,8 +94,9 @@ export function ForgotForm() {
                 className={inputClass}
               />
             </div>
+            <TurnstileField {...captcha.field} />
             <FormError message={error} />
-            <PrimaryButton type="submit" disabled={pending}>
+            <PrimaryButton type="submit" disabled={pending || !captcha.ready}>
               Send Code
             </PrimaryButton>
           </form>
@@ -139,13 +143,15 @@ export function ForgotForm() {
                 <button
                   type="button"
                   onClick={() => sendCode()}
-                  disabled={timer.left > 0 || pending}
+                  disabled={timer.left > 0 || pending || !captcha.ready}
                   className="font-label text-label-md text-primary disabled:text-on-surface-variant"
                 >
                   Resend Code
                 </button>
               </div>
             </div>
+            {/* Only once a resend is offered: a new code needs a new check. */}
+            {timer.left === 0 && <TurnstileField {...captcha.field} />}
             <FormError message={error} />
             <PrimaryButton type="submit" disabled={pending}>
               Verify Code

@@ -189,13 +189,17 @@ test("the admin profile shows the account, changes the password and signs out", 
   await expect(page.getByText("Admin Notifications")).toHaveCount(0);
   await expect(page.getByText("Platform Preferences")).toHaveCount(0);
 
-  // Security & Password reuses setNewPassword: it signs out, then the new password works.
-  await page.getByRole("button", { name: "Security & Password" }).click();
-  const dialog = page.getByRole("dialog", { name: "Security & Password" });
-  await dialog.getByLabel("New Password", { exact: true }).fill("a-new-password-1");
-  await dialog.getByLabel("Confirm New Password").fill("a-new-password-1");
-  await dialog.getByRole("button", { name: "Update Password" }).click();
-  await expect(page).toHaveURL(/\/auth/);
+  // A new password needs a code first, so the row goes to the reset flow.
+  await page.getByRole("link", { name: "Security & Password" }).click();
+  await expect(page).toHaveURL("/auth/forgot");
+  await page.getByLabel("Registered Email or Mobile Number").fill(user.email);
+  await page.getByRole("button", { name: "Send Code" }).click();
+  await page.getByLabel("Enter 6-digit code").fill(await waitForCode(user.email));
+  await page.getByRole("button", { name: "Verify Code" }).click();
+  await page.getByLabel("New Password", { exact: true }).fill("a-new-password-1");
+  await page.getByLabel("Confirm New Password", { exact: true }).fill("a-new-password-1");
+  await page.getByRole("button", { name: "Reset Password" }).click();
+  await expect(page).toHaveURL("/auth");
   await signIn(page, user.email, "a-new-password-1");
   await expect(page).toHaveURL(/\/admin$/);
 
@@ -220,6 +224,9 @@ test("the admin adds a mobile and changes the email from the profile", async ({ 
   await open.click();
   await expect(dialog.getByLabel("Full Name")).toHaveCount(0);
   await expect(dialog.getByLabel("Upload photo")).toHaveCount(0);
+  // Recovery proves identity with a code to the mobile, and there is none yet.
+  const lostEmail = dialog.getByRole("button", { name: "I can't access my old email" });
+  await expect(lostEmail).toHaveCount(0);
 
   const phone = uniquePhone();
   const sent = await countWhatsApp(phone.e164);
@@ -232,6 +239,7 @@ test("the admin adds a mobile and changes the email from the profile", async ({ 
   await expect(page.getByText(`+91 ${phone.typed}`)).toBeVisible();
 
   await open.click();
+  await expect(lostEmail).toBeVisible();
   await dialog.getByLabel("Email").fill(newEmail);
   await dialog.getByRole("button", { name: "Save Changes" }).click();
   await dialog.getByLabel(`Code sent to ${user.email}`).fill(await waitForCode(user.email));

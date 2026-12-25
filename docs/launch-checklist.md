@@ -13,6 +13,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Email rate limit raised above the default 30/hour (Auth, Rate Limits)
 - [ ] The "Magic link or OTP", "Confirm sign up" and "Change email address" templates show only `{{ .Token }}` (local copy: `supabase/templates/code.html`; hosted templates are set in the dashboard)
 - [ ] Email provider on; phone provider off until SMS is set up
+- [ ] Auth, Emails, Security notifications: turn on **Email address changed**, subject `Your Cannalogic email address was changed`, body as in `supabase/templates/email_changed.html` (it must not show the new address). Then change a test account's verified email on production and check the old address gets it (lost-email recovery sends no notice)
 - [ ] Auth, Sign In / Providers, Email: **Allow new users to sign up is OFF**. Accounts are created only by the server, after the WhatsApp code; with it on, anyone with the anon key could create accounts through Supabase directly. Turn it off only **after** the single-page sign-up is deployed (the old sign-up pages need it on)
 - [ ] Auth, Email: OTP length is **6** and OTP expiry is **3600** seconds (the UI accepts exactly 6 digits and the email template says the code expires in 1 hour)
 - [ ] Asymmetric JWT signing keys enabled, so `getClaims` verifies tokens locally instead of calling the auth server (confirm where this lives in the dashboard: Project Settings, JWT Keys)
@@ -20,7 +21,11 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 ## Sign-up abuse
 
-- [ ] (Later; the user said no rate limit for now, 2026-12-24.) Decide a rate limit on the sign-up request in the Vercel firewall. WhatsApp sends have no captcha, and the only other limit is 10 codes a day per number. Check that the Vercel plan allows a rate-limit rule.
+- [ ] **Before the deploy:** in Cloudflare, create a Turnstile widget (mode Managed) for `partner.cannalogic.in`, and set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in Vercel. Without the secret the live site refuses to send sign-up, password-reset and mobile-change codes
+- [ ] Supabase's own CAPTCHA protection (Auth, Attack Protection) stays **off**: our server does the check, and the switch would break sign-in
+- [ ] The privacy text names Cloudflare Turnstile
+- [ ] Auth, Sign In / Providers, Email: **Secure password change** is ON (local `config.toml` has it), so a session older than a day cannot set a new password straight through Supabase
+- [ ] (Later; the user said no rate limit for now, 2026-12-24.) Decide a rate limit on the sign-up request in the Vercel firewall. WhatsApp sends to a chosen number need the CAPTCHA; the other limit is 10 codes a day per number. Check that the Vercel plan allows a rate-limit rule.
 - [ ] Every existing production profile has `email_verified_at` set (the migration `20261223000000_email_verified` backfills them); check with `select count(*) from profiles where email_verified_at is null;`
 
 ## Email (Hostinger)

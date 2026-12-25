@@ -11,14 +11,18 @@ import { checkPassword } from "@/lib/password-check";
 import {
   checkPhoneCode,
   clearPhoneCode,
+  readEmailRecovery,
   readPhoneChange,
   sendPhoneCode,
+  signEmailRecovery,
   signPhoneChange,
+  type SendResult,
 } from "@/lib/phone-codes";
 import { createOrder, markPurchasePaid, verifyCheckoutSignature } from "@/lib/razorpay";
 import { recordProgressFor, type RecordProgressResult } from "@/lib/progress-store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
+import { verifyCaptcha } from "@/lib/turnstile";
 
 const RESOURCE_URL_SECONDS = 5 * 60;
 
@@ -136,6 +140,11 @@ const MSG = {
   phoneChangeExpired: "Your mobile change has expired. Please start again.",
   passwordRequired: "Enter your current password to change your mobile number.",
   wrongPassword: "Incorrect password.",
+  captcha: "We couldn't check that you're human. Please try again.",
+  currentPasswordRequired: "Enter your current password.",
+  emailUnverified: "Your email isn't verified, so you can change it directly.",
+  noPhone: "Add a mobile number to your account first.",
+  emailRecoveryExpired: "Your email change has expired. Please start again.",
   generic: "Something went wrong. Please try again.",
 } as const;
 
@@ -260,14 +269,13 @@ export async function startEmailChange(
   const newEmail = typeof input.newEmail === "string" ? input.newEmail.trim().toLowerCase() : "";
   if (!z.email().safeParse(newEmail).success) return fail(MSG.invalidEmail);
 
-  const supabase = await createServerClient();
-  const { data } = await supabase.auth.getClaims();
-  if (data?.claims?.email?.toLowerCase() === newEmail) return fail(MSG.sameEmail);
-
   // Fail closed: a failed lookup must not look like "unverified" or "address is free".
   const admin = createAdminClient();
-  const own = await admin.from("profiles").select("email_verified_at").eq("id", userId).maybeSingle();
+  const own = await admin.from("profiles").select("email, email_verified_at").eq("id", userId).maybeSingle();
   if (own.error || !own.data) return fail(MSG.generic);
+  // The row, not the session token: a token keeps the old address for up to
+  // an hour after a server-side change.
+  if (own.data.email.toLowerCase() === newEmail) return fail(MSG.sameEmail);
   const taken = await admin.from("profiles").select("id").eq("email", newEmail).maybeSingle();
   if (taken.error) return fail(MSG.generic);
   if (taken.data && taken.data.id !== userId) return fail(MSG.emailTaken);
@@ -279,6 +287,7 @@ export async function startEmailChange(
     return { ok: true, complete: true };
   }
 
+  const supabase = await createServerClient();
   const { error } = await supabase.auth.updateUser({ email: newEmail });
   if (error) {
     if (error.code === "email_exists") return fail(MSG.emailTaken);
@@ -394,12 +403,22 @@ export async function verifyEmailChange(input: {
 // Mobile change
 // ---------------------------------------------------------------------------
 
+/** What the user is told about a WhatsApp send. */
+function sendOutcome(result: SendResult): ActionResult {
+  if (result === "sent") return { ok: true };
+  if (result === "cooldown") return fail(MSG.phoneCooldown);
+  if (result === "limit") return fail(MSG.phoneLimit);
+  return fail(MSG.phoneSendFailed);
+}
+
 const PHONE_CHANGE_COOKIE = "phone_change";
 const PHONE_CHANGE_MAX_AGE = 15 * 60; // seconds
 
 /**
  * Sends a WhatsApp code to a new mobile number. The mobile signs in and resets
- * the password, so this needs the current password: a borrowed session alone cannot move the account to another number.
+ * the password, so this needs the current password: a borrowed session alone
+ * cannot move the account to another number. The CAPTCHA stops a script with
+ * its own account from sending codes to number after number.
  * Refuses the learner's own number and one registered to someone else before
  * anything is sent. The number goes in a signed cookie, so
  * `verifyPhoneChange` only checks codes for a change this user started.
@@ -407,12 +426,14 @@ const PHONE_CHANGE_MAX_AGE = 15 * 60; // seconds
 export async function startPhoneChange(input: {
   phone: string;
   password: string;
+  captchaToken?: string;
 }): Promise<ActionResult> {
   const { userId } = await getUserAccess();
   const phone = normalizeIndianMobile(typeof input.phone === "string" ? input.phone : "");
   if (!phone) return fail(MSG.invalidPhone);
   const password = typeof input.password === "string" ? input.password : "";
   if (!password) return fail(MSG.passwordRequired);
+  if (!(await verifyCaptcha(input.captchaToken))) return fail(MSG.captcha);
 
   // Fail closed: a failed lookup must not look like "number is free".
   const owner = await createAdminClient().from("profiles").select("id").eq("phone", phone).maybeSingle();
@@ -420,8 +441,9 @@ export async function startPhoneChange(input: {
   if (owner.data) return fail(owner.data.id === userId ? MSG.samePhone : MSG.phoneTaken);
 
   try {
-    const { data } = await (await createServerClient()).auth.getClaims();
-    const email = data?.claims?.email;
+    // Asked of the auth server: the session token can hold an old address.
+    const { data } = await (await createServerClient()).auth.getUser();
+    const email = data.user?.email;
     if (!email) return fail(MSG.generic);
     const checked = await checkPassword(email, password);
     if (checked === "wrong") return fail(MSG.wrongPassword);
@@ -435,11 +457,7 @@ export async function startPhoneChange(input: {
       maxAge: PHONE_CHANGE_MAX_AGE,
     });
 
-    const result = await sendPhoneCode(phone);
-    if (result === "sent") return { ok: true };
-    if (result === "cooldown") return fail(MSG.phoneCooldown);
-    if (result === "limit") return fail(MSG.phoneLimit);
-    return fail(MSG.phoneSendFailed);
+    return sendOutcome(await sendPhoneCode(phone));
   } catch (e) {
     console.error(e);
     return fail(MSG.generic);
@@ -476,6 +494,105 @@ export async function verifyPhoneChange(input: { code: string }): Promise<Action
   if (error) return fail(error.code === "23505" ? MSG.phoneTaken : MSG.generic);
 
   cookieStore.delete(PHONE_CHANGE_COOKIE);
+  await clearPhoneCode(phone).catch((e) => console.error(e));
+  refreshProfile();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Lost-email recovery
+// ---------------------------------------------------------------------------
+
+const EMAIL_RECOVERY_COOKIE = "email_recovery";
+
+/**
+ * For a user who can't open their verified email, so can't get the code a
+ * normal change sends there. Proof is the current password plus a WhatsApp
+ * code to the mobile already on the account. Everything else is refused before
+ * anything is sent. The new address goes in a signed cookie.
+ */
+export async function startEmailRecovery(input: {
+  newEmail: string;
+  password: string;
+}): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const newEmail = typeof input.newEmail === "string" ? input.newEmail.trim().toLowerCase() : "";
+  if (!z.email().safeParse(newEmail).success) return fail(MSG.invalidEmail);
+  const password = typeof input.password === "string" ? input.password : "";
+  if (!password) return fail(MSG.currentPasswordRequired);
+
+  // Fail closed, as in `startEmailChange`.
+  const admin = createAdminClient();
+  const own = await admin.from("profiles").select("email, email_verified_at, phone").eq("id", userId).maybeSingle();
+  if (own.error || !own.data) return fail(MSG.generic);
+  if (!own.data.email_verified_at) return fail(MSG.emailUnverified);
+  if (!own.data.phone) return fail(MSG.noPhone);
+  if (own.data.email.toLowerCase() === newEmail) return fail(MSG.sameEmail);
+  const taken = await admin.from("profiles").select("id").eq("email", newEmail).maybeSingle();
+  if (taken.error) return fail(MSG.generic);
+  if (taken.data && taken.data.id !== userId) return fail(MSG.emailTaken);
+
+  try {
+    const checked = await checkPassword(own.data.email, password);
+    if (checked === "wrong") return fail(MSG.wrongPassword);
+    if (checked === "limited") return fail(MSG.rateLimited);
+
+    (await cookies()).set(EMAIL_RECOVERY_COOKIE, signEmailRecovery(userId, newEmail), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: PHONE_CHANGE_MAX_AGE,
+    });
+
+    return sendOutcome(await sendPhoneCode(own.data.phone));
+  } catch (e) {
+    console.error(e);
+    return fail(MSG.generic);
+  }
+}
+
+/**
+ * Checks the WhatsApp code and moves the account to the address from the
+ * signed cookie. The new address has not been proved, so it is marked
+ * unverified first: if anything fails halfway, the safe side is left. The old
+ * address is not told: Supabase sends its notice only for a user's own change.
+ */
+export async function verifyEmailRecovery(input: { code: string }): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const cookieStore = await cookies();
+  const newEmail = readEmailRecovery(userId, cookieStore.get(EMAIL_RECOVERY_COOKIE)?.value);
+  if (!newEmail) return fail(MSG.emailRecoveryExpired);
+  const code = typeof input.code === "string" ? input.code.trim() : "";
+
+  const admin = createAdminClient();
+  const own = await admin.from("profiles").select("email_verified_at, phone").eq("id", userId).maybeSingle();
+  if (own.error || !own.data) return fail(MSG.generic);
+  const { phone, email_verified_at: verifiedAt } = own.data;
+  if (!phone) return fail(MSG.noPhone);
+
+  try {
+    const taken = await admin.from("profiles").select("id").eq("email", newEmail).maybeSingle();
+    if (taken.error) return fail(MSG.generic);
+    if (taken.data && taken.data.id !== userId) return fail(MSG.emailTaken);
+
+    const checked = await checkPhoneCode(phone, code);
+    if (checked !== "ok") return fail(checked === "locked" ? MSG.phoneLocked : MSG.badCode);
+  } catch (e) {
+    console.error(e);
+    return fail(MSG.generic);
+  }
+
+  const cleared = await admin.from("profiles").update({ email_verified_at: null }).eq("id", userId);
+  if (cleared.error) return fail(MSG.generic);
+  const { error } = await admin.auth.admin.updateUserById(userId, { email: newEmail, email_confirm: true });
+  if (error) {
+    const restored = await admin.from("profiles").update({ email_verified_at: verifiedAt }).eq("id", userId);
+    if (restored.error) console.error(restored.error);
+    return fail(error.code === "email_exists" ? MSG.emailTaken : MSG.generic);
+  }
+
+  cookieStore.delete(EMAIL_RECOVERY_COOKIE);
   await clearPhoneCode(phone).catch((e) => console.error(e));
   refreshProfile();
   return { ok: true };

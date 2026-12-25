@@ -13,6 +13,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * errors throw; callers turn them into the generic message.
  */
 
+/** How long after a send "Resend Code" may follow it without a new CAPTCHA. */
+const RESEND_WINDOW_MS = 15 * 60 * 1000;
+
 /** n8n answers as soon as the workflow starts, so this is only for a hung server. */
 const WEBHOOK_TIMEOUT_MS = 10_000;
 
@@ -38,6 +41,46 @@ export function readPhoneChange(userId: string, value: string | undefined): stri
   const expected = Buffer.from(signPhoneChange(userId, phone));
   const given = Buffer.from(value!);
   return expected.length === given.length && timingSafeEqual(expected, given) ? phone : null;
+}
+
+/**
+ * The same for lost-email recovery: `email.hmac`, so `verifyEmailRecovery`
+ * only moves the account to the address this user asked for.
+ */
+export function signEmailRecovery(userId: string, email: string): string {
+  const tag = createHmac("sha256", env.PHONE_CODE_SECRET).update(`email-recovery:${userId}:${email}`).digest("hex");
+  return `${email}.${tag}`;
+}
+
+export function readEmailRecovery(userId: string, value: string | undefined): string | null {
+  const email = value?.slice(0, value.lastIndexOf(".")) ?? "";
+  if (!email.includes("@")) return null;
+  const expected = Buffer.from(signEmailRecovery(userId, email));
+  const given = Buffer.from(value!);
+  return expected.length === given.length && timingSafeEqual(expected, given) ? email : null;
+}
+
+/** How long a checked reset code allows a new password to be set. */
+export const PASSWORD_RESET_SECONDS = 15 * 60;
+
+const passwordResetTag = (userId: string, expires: string) =>
+  createHmac("sha256", env.PHONE_CODE_SECRET).update(`password-reset:${userId}:${expires}`).digest("hex");
+
+/**
+ * Proof that this user just passed a reset code: `expires.hmac` for a cookie.
+ * The expiry is signed, so it holds even if the cookie is kept longer.
+ */
+export function signPasswordReset(userId: string): string {
+  const expires = String(Date.now() + PASSWORD_RESET_SECONDS * 1000);
+  return `${expires}.${passwordResetTag(userId, expires)}`;
+}
+
+export function checkPasswordReset(userId: string, value: string | undefined): boolean {
+  const [expires, tag] = value?.split(".") ?? [];
+  if (!expires || !tag || Number(expires) <= Date.now()) return false;
+  const expected = Buffer.from(passwordResetTag(userId, expires));
+  const given = Buffer.from(tag);
+  return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
 async function postToWebhook(phone: string, otp: string): Promise<boolean> {
@@ -87,14 +130,16 @@ export async function checkPhoneCode(phone: string, code: string): Promise<Check
 }
 
 /**
- * True if a code was made for this phone (and not cleared). Resends require
- * it, so only a first send can start messages to a number.
+ * True if a code was sent to this phone in the last 15 minutes. Sign-up's
+ * resend requires it and asks for no CAPTCHA, so an older row (an abandoned
+ * sign-up, a password reset) must not let anyone message the number.
  */
 export async function hasPhoneCode(phone: string): Promise<boolean> {
   const { data, error } = await createAdminClient()
     .from("phone_codes")
     .select("phone")
     .eq("phone", phone)
+    .gt("sent_at", new Date(Date.now() - RESEND_WINDOW_MS).toISOString())
     .maybeSingle();
   if (error) throw new Error(`Could not read the phone code: ${error.message}`);
   return data !== null;

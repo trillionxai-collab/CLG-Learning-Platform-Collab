@@ -73,6 +73,9 @@ export default defineConfig({
         WHATSAPP_OTP_WEBHOOK_URL: `http://127.0.0.1:${WHATSAPP_MOCK_PORT}/webhook/sent-otp`,
         WHATSAPP_OTP_WEBHOOK_SECRET: "",
         PHONE_CODE_SECRET: "e2e-phone-code-secret",
+        // No CAPTCHA in e2e: the run must not depend on Cloudflare.
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
+        TURNSTILE_SECRET_KEY: "",
       },
       reuseExistingServer: !process.env.CI,
     },

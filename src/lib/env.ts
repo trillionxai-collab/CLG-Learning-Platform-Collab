@@ -19,6 +19,8 @@ export const env = createEnv(
     BUNNY_API_KEY: () => process.env.BUNNY_API_KEY, // library API key
     BUNNY_TOKEN_KEY: () => process.env.BUNNY_TOKEN_KEY, // token authentication key
     BUNNY_API_BASE: () => process.env.BUNNY_API_BASE,
+    // Cloudflare Turnstile (CAPTCHA before a WhatsApp send)
+    TURNSTILE_SECRET_KEY: () => process.env.TURNSTILE_SECRET_KEY,
     // Razorpay
     RAZORPAY_KEY_ID: () => process.env.RAZORPAY_KEY_ID,
     RAZORPAY_KEY_SECRET: () => process.env.RAZORPAY_KEY_SECRET,
@@ -34,6 +36,8 @@ export const env = createEnv(
     // Overrides of the API base URLs. Only for tests (local mocks).
     "BUNNY_API_BASE",
     "RAZORPAY_API_BASE",
+    // When empty the CAPTCHA is skipped, except on Vercel production.
+    "TURNSTILE_SECRET_KEY",
     // When empty the webhook is called without an Authorization header.
     "WHATSAPP_OTP_WEBHOOK_SECRET",
   ],

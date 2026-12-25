@@ -1,18 +1,23 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { normalizeIndianMobile } from "@/lib/phone";
 import {
+  checkPasswordReset,
   checkPhoneCode,
   clearPhoneCode,
   hasPhoneCode,
+  PASSWORD_RESET_SECONDS,
   sendPhoneCode,
+  signPasswordReset,
   type CheckResult,
   type SendResult,
 } from "@/lib/phone-codes";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
+import { verifyCaptcha } from "@/lib/turnstile";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -40,6 +45,7 @@ const MSG = {
   signInAgain: "Your account is ready, but we couldn't sign you in. Please sign in.",
   resetExpired: "Your reset session has expired. Please start again.",
   rateLimited: "Too many attempts. Please wait a minute and try again.",
+  captcha: "We couldn't check that you're human. Please try again.",
   generic: "Something went wrong. Please try again.",
 } as const;
 
@@ -130,8 +136,9 @@ async function signInWithMagicLink(email: string): Promise<boolean> {
 }
 
 /**
- * Send Verification. Stores nothing: no account, cookie or email. Refuses a
- * registered mobile or an email on a finished account, then sends the 4-digit
+ * Send Verification. Stores nothing: no account, cookie or email. Checks the
+ * CAPTCHA first, so a script can neither send codes nor probe which mobiles
+ * and emails are registered. Refuses a registered mobile or an email on a finished account, then sends the 4-digit
  * WhatsApp code. If WhatsApp fails the user still goes on to the code step
  * (`whatsappSent: false`) and can resend. A code still in its 60 s wait
  * counts as sent.
@@ -140,12 +147,14 @@ export async function startSignup(input: {
   fullName: string;
   email: string;
   phone: string;
+  captchaToken?: string;
 }): Promise<{ ok: true; whatsappSent: boolean } | { ok: false; error: string }> {
   if (!input.fullName.trim()) return fail(MSG.nameRequired);
   const email = parseEmail(input.email);
   if (!email) return fail(MSG.invalidEmail);
   const phone = normalizeIndianMobile(input.phone);
   if (!phone) return fail(MSG.invalidPhone);
+  if (!(await verifyCaptcha(input.captchaToken))) return fail(MSG.captcha);
 
   const free = await signupAvailability(phone, email);
   if (!free.ok) return free;
@@ -321,7 +330,7 @@ export async function signIn(input: {
 async function profileByPhone(phone: string) {
   return createAdminClient()
     .from("profiles")
-    .select("email, signup_completed_at")
+    .select("id, email, signup_completed_at")
     .eq("phone", phone)
     .maybeSingle();
 }
@@ -333,10 +342,12 @@ async function profileByPhone(phone: string) {
  */
 export async function startPasswordReset(input: {
   identifier: string;
+  captchaToken?: string;
 }): Promise<ActionResult> {
   if (!input.identifier.includes("@")) {
     const phone = normalizeIndianMobile(input.identifier);
     if (!phone) return fail(MSG.invalidPhone);
+    if (!(await verifyCaptcha(input.captchaToken))) return fail(MSG.captcha);
     try {
       const { data, error } = await profileByPhone(phone);
       if (error) return fail(MSG.generic);
@@ -351,6 +362,7 @@ export async function startPasswordReset(input: {
 
   const email = parseEmail(input.identifier);
   if (!email) return fail(MSG.invalidEmail);
+  if (!(await verifyCaptcha(input.captchaToken))) return fail(MSG.captcha);
 
   const { data: existing, error: lookupError } = await profileByEmail(email);
   if (lookupError) return fail(MSG.generic);
@@ -367,6 +379,19 @@ export async function startPasswordReset(input: {
   return { ok: true };
 }
 
+const PASSWORD_RESET_COOKIE = "password_reset";
+
+/** Lets `setNewPassword` run for this user, who has just passed a reset code. */
+async function allowNewPassword(userId: string) {
+  (await cookies()).set(PASSWORD_RESET_COOKIE, signPasswordReset(userId), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: PASSWORD_RESET_SECONDS,
+  });
+}
+
 /**
  * 0b step 2. Checks the code; on success the user is signed in. For a mobile,
  * the WhatsApp code is checked here, then the server makes a one-time sign-in
@@ -377,7 +402,15 @@ export async function verifyResetOtp(input: {
   token: string;
 }): Promise<ActionResult> {
   if (input.identifier.includes("@")) {
-    return verifyEmailOtp({ email: input.identifier, token: input.token });
+    const email = parseEmail(input.identifier);
+    if (!email) return fail(MSG.invalidEmail);
+    const { data: existing, error: lookupError } = await profileByEmail(email);
+    if (lookupError) return fail(MSG.generic);
+    // Checked here too: a code can be requested in other ways than step 1.
+    if (!existing?.email_verified_at) return fail(MSG.emailNotVerified);
+    const verified = await verifyEmailOtp({ email, token: input.token });
+    if (verified.ok) await allowNewPassword(existing.id);
+    return verified;
   }
 
   const phone = normalizeIndianMobile(input.identifier);
@@ -390,14 +423,20 @@ export async function verifyResetOtp(input: {
     const checked = checkResult(await checkPhoneCode(phone, input.token.trim()));
     if (!checked.ok) return checked;
 
-    return (await signInWithMagicLink(profile.email)) ? { ok: true } : fail(MSG.generic);
+    if (!(await signInWithMagicLink(profile.email))) return fail(MSG.generic);
+    await allowNewPassword(profile.id);
+    return { ok: true };
   } catch (e) {
     console.error(e);
     return fail(MSG.generic);
   }
 }
 
-/** 0b step 3. Sets the new password, signs out and returns to sign-in. */
+/**
+ * 0b step 3. Sets the new password, signs out and returns to sign-in. A
+ * signed-in session is not enough: the same user must have just passed a code
+ * in step 2.
+ */
 export async function setNewPassword(input: {
   password: string;
   confirm: string;
@@ -407,7 +446,11 @@ export async function setNewPassword(input: {
 
   const supabase = await createServerClient();
   const { data } = await supabase.auth.getClaims();
-  if (!data?.claims.sub) return fail(MSG.resetExpired);
+  const userId = data?.claims.sub;
+  const cookieStore = await cookies();
+  if (!userId || !checkPasswordReset(userId, cookieStore.get(PASSWORD_RESET_COOKIE)?.value)) {
+    return fail(MSG.resetExpired);
+  }
 
   const { error } = await supabase.auth.updateUser({ password: input.password });
   if (error) {
@@ -416,6 +459,7 @@ export async function setNewPassword(input: {
     return fail(MSG.generic);
   }
 
+  cookieStore.delete(PASSWORD_RESET_COOKIE);
   await supabase.auth.signOut();
   redirect("/auth");
 }

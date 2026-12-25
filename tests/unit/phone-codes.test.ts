@@ -1,5 +1,5 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminClient, uniquePhone } from "../helpers/db";
 
 /**
@@ -12,11 +12,15 @@ process.loadEnvFile(".env.local");
 process.env.PHONE_CODE_SECRET = "unit-test-secret";
 
 const {
+  checkPasswordReset,
   checkPhoneCode,
   clearPhoneCode,
   hasPhoneCode,
+  readEmailRecovery,
   readPhoneChange,
   sendPhoneCode,
+  signEmailRecovery,
+  signPasswordReset,
   signPhoneChange,
 } = await import("@/lib/phone-codes");
 
@@ -150,6 +154,20 @@ describe("checkPhoneCode", () => {
     await sendAndRead(phone);
     expect(await hasPhoneCode(phone)).toBe(true);
   });
+
+  // Resend needs no CAPTCHA, so it only follows a send that was just checked.
+  // A row left by an old sign-up or password reset must not count.
+  it.each([
+    [14, true],
+    [16, false],
+  ])("hasPhoneCode for a code sent %i minutes ago is %s", async (minutes, expected) => {
+    const phone = newPhone();
+    await sendAndRead(phone);
+    const sentAt = new Date(Date.now() - minutes * 60_000).toISOString();
+    const { error } = await db.from("phone_codes").update({ sent_at: sentAt }).eq("phone", phone);
+    expect(error).toBeNull();
+    expect(await hasPhoneCode(phone)).toBe(expected);
+  });
 });
 
 describe("signPhoneChange and readPhoneChange", () => {
@@ -168,5 +186,59 @@ describe("signPhoneChange and readPhoneChange", () => {
     expect(readPhoneChange(me, "+919876543210.abc")).toBeNull();
     expect(readPhoneChange(me, "+919876543210")).toBeNull();
     expect(readPhoneChange(me, undefined)).toBeNull();
+  });
+});
+
+describe("signEmailRecovery and readEmailRecovery", () => {
+  const me = "11111111-aaaa-4aaa-8aaa-111111111111";
+  const other = "99999999-9999-4999-8999-999999999999";
+  const email = "a.b+c@x.co.in";
+
+  it("reads back the address only for the user it was signed for", () => {
+    const value = signEmailRecovery(me, email);
+    expect(readEmailRecovery(me, value)).toBe(email);
+    expect(readEmailRecovery(other, value)).toBeNull();
+  });
+
+  it("rejects an edited address or tag, a missing cookie and a mobile-change cookie", () => {
+    const value = signEmailRecovery(me, email);
+    const tag = value.slice(value.lastIndexOf(".") + 1);
+    expect(readEmailRecovery(me, `evil@x.co.in.${tag}`)).toBeNull();
+    expect(readEmailRecovery(me, `${email}.abc`)).toBeNull();
+    expect(readEmailRecovery(me, email)).toBeNull();
+    expect(readEmailRecovery(me, "")).toBeNull();
+    expect(readEmailRecovery(me, undefined)).toBeNull();
+    expect(readEmailRecovery(me, signPhoneChange(me, "+919876543210"))).toBeNull();
+  });
+});
+
+describe("signPasswordReset and checkPasswordReset", () => {
+  const me = "11111111-aaaa-4aaa-8aaa-111111111111";
+  const other = "99999999-9999-4999-8999-999999999999";
+
+  afterEach(() => vi.useRealTimers());
+
+  it("allows only the user it was signed for", () => {
+    const value = signPasswordReset(me);
+    expect(checkPasswordReset(me, value)).toBe(true);
+    expect(checkPasswordReset(other, value)).toBe(false);
+  });
+
+  it("stops allowing after 15 minutes", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const value = signPasswordReset(me);
+    vi.advanceTimersByTime(14 * 60_000);
+    expect(checkPasswordReset(me, value)).toBe(true);
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(checkPasswordReset(me, value)).toBe(false);
+  });
+
+  it("rejects a later expiry written over the old one, junk and nothing", () => {
+    const [expires, tag] = signPasswordReset(me).split(".");
+    expect(checkPasswordReset(me, `${Number(expires) + 60_000}.${tag}`)).toBe(false);
+    expect(checkPasswordReset(me, `${expires}.abc`)).toBe(false);
+    expect(checkPasswordReset(me, expires)).toBe(false);
+    expect(checkPasswordReset(me, "")).toBe(false);
+    expect(checkPasswordReset(me, undefined)).toBe(false);
   });
 });

@@ -229,7 +229,7 @@ double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
 enable_confirmations = false
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
-secure_password_change = false
+secure_password_change = true
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
 # Local only: 1s so e2e tests can resend. Production is set in the dashboard.
 max_frequency = "1s"
@@ -267,6 +267,15 @@ content_path = "./supabase/templates/code.html"
 # [auth.email.template.invite]
 # subject = "You have been invited"
 # content_path = "./supabase/templates/invite.html"
+
+# Tells the old address that the account's email changed, for a user's own
+# change only (not the server-side one in lost-email recovery). The hosted project
+# has its own setting (see docs/launch-checklist.md). The text must not name
+# the new address: an unverified old address may belong to a stranger.
+[auth.email.notification.email_changed]
+enabled = true
+subject = "Your Cannalogic email address was changed"
+content_path = "./templates/email_changed.html"
 
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]

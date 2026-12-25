@@ -2,6 +2,7 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { completeSignup, resendPhoneCode, startSignup } from "../actions";
+import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
 import {
   FormError,
   PasswordInput,
@@ -39,6 +40,7 @@ export function SignUpForm() {
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const timer = useResendTimer(WHATSAPP_RESEND_SECONDS);
+  const captcha = useCaptcha();
 
   /** The first problem with name, email and password, or null. */
   function detailsProblem(): string | null {
@@ -58,7 +60,8 @@ export function SignUpForm() {
 
     if (step === "mobile") {
       startTransition(async () => {
-        const result = await startSignup({ fullName, email, phone });
+        const result = await startSignup({ fullName, email, phone, captchaToken: captcha.token });
+        captcha.reset();
         if (!result.ok) return setError(result.error);
         setNotice(result.whatsappSent ? null : WHATSAPP_FAILED);
         timer.restart();
@@ -211,10 +214,12 @@ export function SignUpForm() {
         </div>
       )}
 
+      {step === "mobile" && <TurnstileField {...captcha.field} />}
+
       <FormError message={error} />
       {step === "code" && notice === WHATSAPP_FAILED && <FormError message={notice} />}
 
-      <PrimaryButton type="submit" disabled={pending} className="mt-gutter-xs">
+      <PrimaryButton type="submit" disabled={pending || (step === "mobile" && !captcha.ready)} className="mt-gutter-xs">
         {buttonLabel}
       </PrimaryButton>
     </form>
