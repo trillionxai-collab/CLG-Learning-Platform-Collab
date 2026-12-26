@@ -1,6 +1,6 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 
 /**
  * The AD2b / AD2c page: a sticky header (back arrow, title, actions), the
@@ -30,13 +30,13 @@ export function UploadPageLayout({
   return (
     <main className="flex flex-col pb-gutter-lg">
       <header className="sticky top-12 z-20 flex items-center gap-gutter-sm border-b border-outline-variant bg-surface px-gutter-md py-gutter-sm md:top-14 md:px-gutter-lg">
-        <Link
+        <TapLink
           href={backHref}
           aria-label={backLabel}
           className="rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
         >
           <Icon name="arrow_back" className="text-title-md" />
-        </Link>
+        </TapLink>
         <h1 className="min-w-0 flex-1 truncate font-headline text-headline-sm text-on-surface md:text-headline-lg">{title}</h1>
         <div className="hidden items-center gap-gutter-sm md:flex">{actions}</div>
         <div className="md:hidden">{mobileAction}</div>

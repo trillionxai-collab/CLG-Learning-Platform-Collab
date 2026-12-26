@@ -1,5 +1,6 @@
 import "server-only";
 import { numberLessons } from "@/lib/lesson-number";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
 /**
@@ -184,10 +185,11 @@ export async function getResumeLessonId(
 /**
  * The Bunny video id of a lesson. Only for lessons the viewer may watch: the
  * page signs it on the server and must never pass the raw id to the client.
+ * Read with the admin client, because learners have no business reading ids:
+ * the caller must have checked `canWatchLesson` first.
  */
 export async function getLessonVideoId(lessonId: string): Promise<string> {
-  const supabase = await createServerClient();
-  const { data, error } = await supabase
+  const { data, error } = await createAdminClient()
     .from("lessons")
     .select("bunny_video_id")
     .eq("id", lessonId)

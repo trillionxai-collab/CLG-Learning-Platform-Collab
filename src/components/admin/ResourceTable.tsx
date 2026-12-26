@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { DeleteResourceButton } from "@/components/admin/DeleteResourceButton";
 import { PublishToggle } from "@/components/admin/PublishToggle";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import type { ResourceRow } from "@/lib/admin-content";
 import { RESOURCE_TYPE_LABELS } from "@/lib/content-utils";
 import { formatBytes } from "@/lib/format";
@@ -65,13 +65,13 @@ export function ResourceTable({
               </td>
               <td className={td}>
                 <div className="flex items-center justify-end gap-gutter-xs">
-                  <Link
+                  <TapLink
                     href={`/admin/content/resources/${r.id}${back}`}
                     aria-label={`Edit ${r.title}`}
                     className="inline-flex rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
                   >
                     <Icon name="edit" className="text-title-md" />
-                  </Link>
+                  </TapLink>
                   <DeleteResourceButton
                     id={r.id}
                     title={r.title}

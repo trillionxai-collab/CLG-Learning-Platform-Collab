@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SaveButton } from "@/components/course/SaveButton";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { getViewer } from "@/lib/access";
 import { getPublishedCourse, getResumeLessonId } from "@/lib/catalog";
@@ -31,13 +31,13 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
   return (
     <main className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md pb-28 md:px-gutter-lg md:py-gutter-lg lg:grid-cols-12 lg:gap-gutter-xl lg:pb-gutter-lg">
       <div className="flex flex-col gap-gutter-lg lg:col-span-8">
-        <Link
+        <TapLink
           href="/"
           className="inline-flex w-fit items-center gap-gutter-xs font-label text-label-lg text-on-surface-variant hover:text-on-surface"
         >
           <Icon name="arrow_back" className="text-title-md" />
           Discover
-        </Link>
+        </TapLink>
 
         <Thumbnail path={course.thumbnailPath} alt={course.title} className="rounded-md" />
 
@@ -80,7 +80,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
           >
             {course.lessons.map((lesson) => (
               <li key={lesson.id}>
-                <Link
+                <TapLink
                   href={`/courses/${course.slug}/lessons/${lesson.id}`}
                   className="flex items-center justify-between gap-gutter-md p-gutter-md hover:bg-surface-container-low"
                 >
@@ -99,7 +99,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
                   ) : (
                     <Icon name="lock" label="Locked" className="text-title-md text-on-surface-variant" />
                   )}
-                </Link>
+                </TapLink>
               </li>
             ))}
           </ol>

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BunnyPlayer } from "@/components/course/BunnyPlayer";
 import { LessonRow, type LessonRowState } from "@/components/course/LessonRow";
@@ -9,6 +8,7 @@ import { UnlockModalProvider } from "@/components/course/UnlockModal";
 import { WatchTabs } from "@/components/course/WatchTabs";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { canWatchLesson, getViewer } from "@/lib/access";
 import { signEmbedUrl } from "@/lib/bunny";
@@ -97,7 +97,7 @@ export default async function WatchLessonPage({
           <div className="flex flex-col gap-gutter-sm">
             <h1 className="font-headline text-headline-md text-on-surface">{lessonName}</h1>
             <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-              <Link
+              <TapLink
                 href={`/courses/${course.slug}`}
                 className="flex min-w-0 items-center gap-gutter-sm"
               >
@@ -112,7 +112,7 @@ export default async function WatchLessonPage({
                     {lessonCountLabel(course.lessonCount)}
                   </span>
                 </span>
-              </Link>
+              </TapLink>
               <div className="flex items-center gap-gutter-sm">
                 <SaveButton lessonId={lesson.id} initialSaved={saved} />
                 <ShareButton />

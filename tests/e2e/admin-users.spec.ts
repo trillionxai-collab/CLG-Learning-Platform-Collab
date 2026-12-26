@@ -8,6 +8,7 @@ import {
   revokeAccess,
   uniqueEmail,
 } from "../helpers/db";
+import { expectNotFound } from "../helpers/not-found";
 
 /**
  * Admin users: list (AD3) and learner detail (AD3c). Seed admin
@@ -362,11 +363,10 @@ test("admin accounts are not listed", async ({ page }) => {
   await expect(page.getByText("No users match.")).toBeVisible();
 });
 
-test("a detail page for an unknown, malformed or admin id is a 404", async ({ page }) => {
+test("a detail page for an unknown, malformed or admin id is not found", async ({ page }) => {
   await signIn(page, ADMIN);
   const SEED_ADMIN_ID = "11111111-1111-1111-1111-111111111111";
   for (const id of ["not-a-uuid", "99999999-9999-4999-8999-999999999999", SEED_ADMIN_ID]) {
-    const response = await page.goto(`/admin/users/${id}`);
-    expect(response?.status()).toBe(404);
+    await expectNotFound(page, `/admin/users/${id}`);
   }
 });

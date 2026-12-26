@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClearPhoneButton } from "@/components/admin/ClearPhoneButton";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { requireAdmin } from "@/lib/admin-auth";
 import { displayName, getUserDetail, type UserPurchase } from "@/lib/admin-users";
 import { formatDate, formatPaymentMethod, timeAgo } from "@/lib/format";
@@ -60,13 +60,13 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
   return (
     <main className="flex max-w-4xl flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-gutter-lg">
       <div className="flex items-center gap-gutter-sm">
-        <Link
+        <TapLink
           href="/admin/users"
           aria-label="Back to users"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface hover:bg-surface-container"
         >
           <Icon name="arrow_back" className="text-title-md" />
-        </Link>
+        </TapLink>
         <div className="min-w-0">
           <h1 className="truncate font-headline text-headline-lg text-on-surface">{name}</h1>
           <p className="font-body text-body-md text-on-surface-variant">Learner Account • Profile & Learning Details</p>

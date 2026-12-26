@@ -1,5 +1,5 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { TapLink } from "./TapLink";
 
 const base =
   "inline-flex items-center justify-center rounded-full px-gutter-md py-gutter-sm font-label text-label-lg transition-colors duration-state-change ease-state-change";
@@ -22,8 +22,8 @@ export function ButtonLink({
   children: ReactNode;
 }) {
   return (
-    <Link href={href} className={`${base} ${variants[variant]} ${className}`}>
+    <TapLink href={href} className={`${base} ${variants[variant]} ${className}`}>
       {children}
-    </Link>
+    </TapLink>
   );
 }

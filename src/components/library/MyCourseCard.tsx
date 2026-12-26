@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import type { MyCourse } from "@/lib/library";
 
@@ -20,7 +20,7 @@ export function MyCourseCard({ course, hasAccess }: { course: MyCourse; hasAcces
   return (
     <article className="flex h-full flex-col justify-between overflow-hidden rounded-md border border-outline-variant">
       <div>
-        <Link href={`/courses/${course.slug}`} tabIndex={-1} aria-hidden>
+        <TapLink href={`/courses/${course.slug}`} tabIndex={-1} aria-hidden>
           <Thumbnail path={course.thumbnailPath} alt="">
             <div className="absolute inset-x-0 bottom-0 h-1.5 bg-surface-container-high">
               <div
@@ -29,7 +29,7 @@ export function MyCourseCard({ course, hasAccess }: { course: MyCourse; hasAcces
               />
             </div>
           </Thumbnail>
-        </Link>
+        </TapLink>
         <div className="flex flex-col gap-gutter-xs p-gutter-md">
           <div className="flex items-start justify-between gap-gutter-sm">
             <h2 className="font-title text-title-md text-on-surface">{course.title}</h2>

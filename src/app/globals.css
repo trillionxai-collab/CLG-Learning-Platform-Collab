@@ -137,6 +137,38 @@ body {
   font-family: var(--font-roboto), sans-serif;
 }
 
+/*
+ * Pressed effect for links and buttons. The shade is an inset shadow, so it
+ * works on any background and sits behind the text and pictures.
+ */
+@layer components {
+  .tap {
+    position: relative;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 100ms ease-out;
+  }
+  .tap:active {
+    box-shadow: inset 0 0 0 100vmax rgb(0 0 0 / 0.08);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .tap:active {
+      transform: scale(0.98);
+    }
+  }
+}
+
+/* Learner and admin pages fade in. Opacity only: a transform on <main> would break sticky and fixed parts. */
+@media (prefers-reduced-motion: no-preference) {
+  .page-fade main {
+    animation: page-in 150ms ease-out;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Material Symbols Outlined (loaded via <link> in layout.tsx) */
 .material-symbols-outlined {
   font-family: "Material Symbols Outlined";

@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Badge } from "@/components/ui/Badge";
 import { ChipLink } from "@/components/ui/Chip";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { requireAdmin } from "@/lib/admin-auth";
 import { displayName, listUsers, USERS_PER_PAGE, type AccessFilter, type UserRow } from "@/lib/admin-users";
 import { timeAgo } from "@/lib/format";
@@ -37,7 +37,7 @@ function Row({ user }: { user: UserRow }) {
   return (
     <tr>
       <td className={td}>
-        <Link href={`/admin/users/${user.id}`} className="flex items-center gap-gutter-sm">
+        <TapLink href={`/admin/users/${user.id}`} className="flex items-center gap-gutter-sm">
           <span
             aria-hidden
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-container font-label text-label-lg text-on-primary-container"
@@ -53,7 +53,7 @@ function Row({ user }: { user: UserRow }) {
               </span>
             )}
           </span>
-        </Link>
+        </TapLink>
       </td>
       <td className={`${td} font-body text-body-md text-on-surface`}>
         {user.latestCourseTitle ?? <span className="text-on-surface-variant">Not started</span>}
@@ -169,25 +169,25 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
         {lastPage > 1 && (
           <nav aria-label="Pages" className="flex items-center gap-gutter-sm">
             {page > 1 ? (
-              <Link
+              <TapLink
                 href={href(q, access, page - 1)}
                 rel="prev"
                 className="rounded-full border border-outline-variant px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container"
               >
                 Previous
-              </Link>
+              </TapLink>
             ) : null}
             <span className="font-label text-label-md tabular-nums text-on-surface-variant">
               Page {page} of {lastPage}
             </span>
             {page < lastPage ? (
-              <Link
+              <TapLink
                 href={href(q, access, page + 1)}
                 rel="next"
                 className="rounded-full border border-outline-variant px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container"
               >
                 Next
-              </Link>
+              </TapLink>
             ) : null}
           </nav>
         )}

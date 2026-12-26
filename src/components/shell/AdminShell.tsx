@@ -1,6 +1,6 @@
 import Image from "next/image";
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { TapLink } from "@/components/ui/TapLink";
 import type { Viewer } from "@/lib/access";
 import { DropGuard } from "@/components/admin/DropGuard";
 import { AdminNavLinks } from "./AdminNavLinks";
@@ -17,7 +17,7 @@ export function AdminShell({ viewer, children }: { viewer: Viewer; children: Rea
     <div className="flex min-h-screen flex-col bg-surface">
       <DropGuard />
       <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-gutter-md border-b border-outline-variant bg-surface px-gutter-md md:h-14">
-        <Link href="/admin" className="flex shrink-0 items-center gap-gutter-xs" aria-label="Cannalogic admin home">
+        <TapLink href="/admin" className="flex shrink-0 items-center gap-gutter-xs" aria-label="Cannalogic admin home">
           <Image src="/logo-mark.svg" alt="" width={32} height={32} priority className="h-7 w-7 md:h-8 md:w-8" />
           <span className="hidden font-headline text-headline-sm tracking-tight text-on-surface md:inline">
             Cannalogic
@@ -25,16 +25,16 @@ export function AdminShell({ viewer, children }: { viewer: Viewer; children: Rea
           <span className="rounded-full bg-secondary px-gutter-sm py-0.5 font-label text-label-md text-on-secondary">
             Admin
           </span>
-        </Link>
+        </TapLink>
 
-        <Link
+        <TapLink
           href="/admin/profile"
           aria-label="Admin profile"
           title="Admin profile"
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-on-secondary ring-2 ring-primary-container hover:ring-primary/40 md:h-8 md:w-8"
         >
           <span className="font-label text-label-md md:text-label-lg">{initial}</span>
-        </Link>
+        </TapLink>
       </header>
 
       <div className="flex flex-1">
@@ -44,7 +44,7 @@ export function AdminShell({ viewer, children }: { viewer: Viewer; children: Rea
         >
           <AdminNavLinks variant="rail" />
         </nav>
-        <div className="min-w-0 flex-1 pb-14 md:pb-0">{children}</div>
+        <div className="page-fade min-w-0 flex-1 pb-14 md:pb-0">{children}</div>
       </div>
 
       <nav

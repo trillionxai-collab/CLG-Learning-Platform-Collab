@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
 
 const UnlockContext = createContext<{ open: (itemName: string) => void } | null>(null);
@@ -90,12 +90,12 @@ export function UnlockModalProvider({
             >
               Cancel
             </button>
-            <Link
+            <TapLink
               href="/checkout"
               className="rounded-full bg-primary px-gutter-md py-gutter-xs font-label text-label-lg text-on-primary hover:bg-on-primary-container"
             >
               Unlock All ({formatInr(PLATFORM_FEE_PAISE)})
-            </Link>
+            </TapLink>
           </div>
         </div>
       </dialog>

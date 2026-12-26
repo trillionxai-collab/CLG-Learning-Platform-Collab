@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CertificateActions } from "@/components/library/CertificateActions";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { getViewer } from "@/lib/access";
 import { formatDate, formatDuration, lessonCountLabel } from "@/lib/format";
 import { getOwnCertificate } from "@/lib/library";
@@ -16,13 +16,13 @@ export default async function CertificatePage({ params }: PageProps<"/certificat
 
   return (
     <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-gutter-lg">
-      <Link
+      <TapLink
         href="/profile"
         className="inline-flex w-fit items-center gap-gutter-xs font-label text-label-lg text-on-surface-variant hover:text-on-surface"
       >
         <Icon name="arrow_back" className="text-title-md" />
         Profile
-      </Link>
+      </TapLink>
 
       <div className="grid grid-cols-1 items-start gap-gutter-lg lg:grid-cols-12 lg:gap-gutter-xl">
         <section

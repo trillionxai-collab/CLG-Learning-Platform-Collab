@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
+import { expectNotFound } from "../helpers/not-found";
 
 /**
  * Watch lesson. The Bunny embed is never really loaded: its host is stubbed,
@@ -99,8 +100,7 @@ test.describe("watch lesson", () => {
     await learner(page, true, cleanup);
     const { data } = await db().from("lessons").select("id").eq("bunny_video_id", "seed-video-3-1").single();
     for (const id of ["99999999-9999-9999-9999-999999999999", "nope", data?.id]) {
-      const response = await page.goto(`/courses/vijaya-basics/lessons/${id}`);
-      expect(response?.status(), String(id)).toBe(404);
+      await expectNotFound(page, `/courses/vijaya-basics/lessons/${id}`, ["Draft lesson.", "seed-video-3-1"]);
     }
   });
 

@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 
 // Shares and Affiliates arrive in Phase 2.
 const ITEMS = [
@@ -21,7 +21,7 @@ export function AdminNavLinks({ variant }: { variant: "rail" | "bottom" }) {
         const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
         const tone = active ? "text-on-surface" : "text-on-surface-variant";
         return (
-          <Link
+          <TapLink
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
@@ -39,7 +39,7 @@ export function AdminNavLinks({ variant }: { variant: "rail" | "bottom" }) {
               className={variant === "rail" ? "text-headline-md" : "text-title-md"}
             />
             <span className="font-label text-label-sm">{item.label}</span>
-          </Link>
+          </TapLink>
         );
       })}
     </>

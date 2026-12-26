@@ -13,6 +13,7 @@ import {
 } from "../helpers/db";
 import { clearMail, waitForCode } from "../helpers/mail";
 import { countWhatsApp, waitForWhatsAppCode } from "../helpers/whatsapp";
+import { expectNotFound } from "../helpers/not-found";
 
 /**
  * My Courses, Saved, Profile and Certificate. Seed data: "Vijaya Basics"
@@ -412,10 +413,8 @@ test.describe("certificate", () => {
 
     const other = await browser.newPage();
     await learner(other);
-    const response = await other.goto(`/certificates/${credentialId}`);
-    expect(response?.status()).toBe(404);
-    const missing = await other.goto("/certificates/CL-CERT-0000-000000");
-    expect(missing?.status()).toBe(404);
+    await expectNotFound(other, `/certificates/${credentialId}`, ["Anjali Sharma", "CERTIFICATE OF COMPLETION"]);
+    await expectNotFound(other, "/certificates/CL-CERT-0000-000000");
     await other.close();
   });
 

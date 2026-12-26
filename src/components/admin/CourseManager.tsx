@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { reorderLessons } from "@/app/admin/actions";
@@ -11,6 +10,7 @@ import { primaryButton } from "@/components/admin/Field";
 import { FreePreviewCard } from "@/components/admin/FreePreviewCard";
 import { LessonList, type CourseChoice } from "@/components/admin/LessonList";
 import { PublishToggle } from "@/components/admin/PublishToggle";
+import { TapLink } from "@/components/ui/TapLink";
 import { newResourceDraftId } from "@/lib/drafts";
 import { ResourceTable } from "@/components/admin/ResourceTable";
 import { Badge } from "@/components/ui/Badge";
@@ -99,13 +99,13 @@ export function CourseManager({
   return (
     <main className="flex flex-col pb-gutter-lg">
       <header className="sticky top-12 z-20 flex items-center gap-gutter-sm border-b border-outline-variant bg-surface px-gutter-md py-gutter-sm md:top-14 md:px-gutter-lg">
-        <Link
+        <TapLink
           href="/admin/content?tab=courses"
           aria-label="Back to Content Library"
           className="rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
         >
           <Icon name="arrow_back" className="text-title-md" />
-        </Link>
+        </TapLink>
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-headline text-headline-sm text-on-surface md:text-headline-lg">
             <span className="hidden md:inline">Manage </span>Course Videos
@@ -212,14 +212,14 @@ export function CourseManager({
                   PDFs, posters, worksheets and audio guides for this course or one of its videos
                 </p>
               </div>
-              <Link
+              <TapLink
                 href={addResource}
                 className="inline-flex items-center gap-gutter-xs rounded-full border border-outline-variant px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container"
               >
                 <Icon name="add" className="text-title-sm" />
                 Add Resource
                 <DraftChip form="resource" id={newResourceDraftId(course.id, "")} />
-              </Link>
+              </TapLink>
             </div>
             {course.resources.length === 0 ? (
               <p className="rounded-md border border-outline-variant p-gutter-md font-body text-body-md text-on-surface-variant">

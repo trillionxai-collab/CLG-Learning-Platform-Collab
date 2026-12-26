@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getOverviewStats, getRecentActivity, getTopCourses, type ActivityItem } from "@/lib/admin-stats";
@@ -113,9 +113,9 @@ export default async function AdminOverviewPage() {
         <section aria-label="Top Performing Content" className="flex flex-col gap-gutter-sm lg:col-span-7">
           <div className="flex items-center justify-between">
             <h2 className="font-headline text-headline-sm text-on-surface">Top Performing Content</h2>
-            <Link href="/admin/content" className="font-label text-label-md text-primary">
+            <TapLink href="/admin/content" className="font-label text-label-md text-primary">
               Open Content Library
-            </Link>
+            </TapLink>
           </div>
           {topCourses.length === 0 ? (
             <p className="rounded-md border border-outline-variant p-gutter-md font-body text-body-md text-on-surface-variant">

@@ -1,11 +1,11 @@
 import Image from "next/image";
-import Link from "next/link";
 import { signOut } from "@/app/(auth)/actions";
 import { ChangePassword } from "@/components/profile/ChangePassword";
 import { EditProfile } from "@/components/profile/EditProfile";
 import { PurchaseHistory } from "@/components/profile/PurchaseHistory";
 import { VerifyEmail } from "@/components/profile/VerifyEmail";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { getViewer } from "@/lib/access";
 import { formatLearned, formatMonthYear } from "@/lib/format";
 import { formatIndianMobile } from "@/lib/phone";
@@ -119,12 +119,12 @@ export default async function ProfilePage() {
                       </p>
                     </div>
                   </div>
-                  <Link
+                  <TapLink
                     href={`/certificates/${certificate.credentialId}`}
                     className="shrink-0 rounded-full bg-surface-container px-gutter-md py-gutter-xs font-label text-label-md text-on-surface hover:bg-surface-container-high"
                   >
                     View
-                  </Link>
+                  </TapLink>
                 </li>
               ))}
             </ul>

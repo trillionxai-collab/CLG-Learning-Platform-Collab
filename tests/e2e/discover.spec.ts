@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
 import { signIn } from "../helpers/auth";
+import { expectNotFound } from "../helpers/not-found";
 
 // Seed learner (no paid purchase) and the seeded course ids.
 const LEARNER_ID = "22222222-2222-2222-2222-222222222222";
@@ -175,8 +176,7 @@ test.describe("Course details", () => {
   });
 
   test("a draft course is not found", async ({ page }) => {
-    const response = await page.goto("/courses/reconnect-with-nature");
-    expect(response?.status()).toBe(404);
+    await expectNotFound(page, "/courses/reconnect-with-nature", ["A course still being written."]);
   });
 });
 

@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
+import { expectNotFound } from "../helpers/not-found";
+import { openPage } from "../helpers/open-page";
 
 /**
  * Edit and delete a resource (admin). Self-contained: it creates its own
@@ -177,9 +179,9 @@ test("the Resources tab links each row to its edit page", async () => {
   await expect(fileCard(page)).toContainText("PDF • 17 B");
 });
 
-test("an unknown or malformed id is a 404 and a learner is sent away", async () => {
-  expect((await page.goto(`/admin/content/resources/${randomUUID()}`))?.status()).toBe(404);
-  expect((await page.goto("/admin/content/resources/not-a-uuid"))?.status()).toBe(404);
+test("an unknown or malformed id is not found and a learner is sent away", async () => {
+  await expectNotFound(page, `/admin/content/resources/${randomUUID()}`);
+  await expectNotFound(page, "/admin/content/resources/not-a-uuid");
   // A learner is sent away from the admin area.
   await learnerPage.goto(`/admin/content/resources/${resourceId}`);
   await expect(learnerPage).not.toHaveURL(/\/admin/);
@@ -188,7 +190,7 @@ test("an unknown or malformed id is a 404 and a learner is sent away", async () 
 
 test("a new resource from dropped files", async () => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  await openPage(page, `/admin/content/resources/new?courseId=${courseId}`);
   await expect(page.getByRole("heading", { name: "Upload Resource" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish Resource" })).toBeInViewport();
 
@@ -222,7 +224,7 @@ test("a new resource from dropped files", async () => {
 });
 
 test("a dropped file of the wrong type is refused", async () => {
-  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  await openPage(page, `/admin/content/resources/new?courseId=${courseId}`);
   const storage: string[] = [];
   const record = (r: import("@playwright/test").Request) => {
     if (r.url().includes("/storage/v1/") && r.method() !== "GET") storage.push(r.url());
@@ -245,13 +247,13 @@ test("a dropped file of the wrong type is refused", async () => {
 test("mobile shows the file card first", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   try {
-    await page.goto(`/admin/content/resources/${resourceId}`);
+    await openPage(page, `/admin/content/resources/${resourceId}`);
     await expect(fileCard(page)).toBeVisible();
     const card = (await fileCard(page).boundingBox())!;
     const title = (await page.getByLabel("Resource Title").boundingBox())!;
     expect(card.y + card.height).toBeLessThanOrEqual(title.y);
 
-    await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+    await openPage(page, `/admin/content/resources/new?courseId=${courseId}`);
     await expect(page.getByRole("button", { name: "Publish Now" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save Unpublished" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Publish Resource" })).toBeHidden();
@@ -261,7 +263,7 @@ test("mobile shows the file card first", async () => {
 });
 
 test("editing the title shows it to learners and keeps the file and cover", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   await page.getByLabel("Resource Title").fill(NEW_TITLE);
   await page.getByLabel("Description").fill("Second version");
   await page.getByRole("button", { name: "Save Changes" }).click();
@@ -337,7 +339,7 @@ test("turning off offline download shows Open to learners", async () => {
   let item = (await openLearnerResources()).getByRole("listitem").filter({ hasText: NEW_TITLE });
   await expect(item.getByRole("button", { name: "Download" })).toBeVisible();
 
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   const toggle = page.getByRole("switch", { name: "Allow Offline Download" });
   await expect(toggle).toBeChecked();
   await toggle.click();
@@ -352,7 +354,7 @@ test("turning off offline download shows Open to learners", async () => {
 });
 
 test("replacing the file deletes the old object", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   await page.getByLabel("Resource file").setInputFiles({ name: "replacement.pdf", mimeType: "application/pdf", buffer: pdf("replacement!") });
   await expect(page.getByText("Upload complete (100%)")).toBeVisible();
   await page.getByRole("button", { name: "Save Changes" }).click();
@@ -372,7 +374,7 @@ test("replacing the file deletes the old object", async () => {
 });
 
 test("replacing the cover crops it to 16:9, uploads only on save and deletes the old cover", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   const uploads = trackUploads(page);
   await page.getByLabel("Cover Preview").setInputFiles(fixture("portrait.png"));
   const crop = page.getByRole("dialog", { name: "Crop image" });
@@ -401,7 +403,7 @@ test("replacing the cover crops it to 16:9, uploads only on save and deletes the
 });
 
 test("Adjust crop re-crops without choosing the file again", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   const uploads = trackUploads(page);
   await page.getByRole("button", { name: "Adjust crop" }).click();
   const crop = page.getByRole("dialog", { name: "Crop image" });
@@ -423,7 +425,7 @@ test("Adjust crop re-crops without choosing the file again", async () => {
 });
 
 test("dropping an image on the cover preview replaces it", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   const uploads = trackUploads(page);
   const preview = page.getByRole("img", { name: "Cover Preview" });
   await expect(preview).toBeVisible();
@@ -439,7 +441,7 @@ test("dropping an image on the cover preview replaces it", async () => {
 });
 
 test("cancelling the crop or undoing the change uploads nothing", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   const uploads = trackUploads(page);
   const preview = page.getByRole("img", { name: "Cover Preview" });
   await expect(preview).toHaveAttribute("src", new RegExp(coverPath.split("/")[1]));
@@ -463,7 +465,7 @@ test("cancelling the crop or undoing the change uploads nothing", async () => {
 });
 
 test("a failed save removes the images it uploaded", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   const uploads = trackUploads(page);
   const failAction = (route: import("@playwright/test").Route) =>
     route.request().method() === "POST" && route.request().headers()["next-action"]
@@ -489,7 +491,7 @@ test("a failed save removes the images it uploaded", async () => {
 });
 
 test("an image over 20 MB is refused before any upload", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   await page
     .getByLabel("Cover Preview")
     .setInputFiles({ name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(21 * 1024 * 1024) });
@@ -509,7 +511,7 @@ test("unpublishing from the Resources tab hides the resource from learners; Save
   await expect(learnerPage.getByText(NEW_TITLE)).toHaveCount(0);
 
   // An unpublished resource offers Save & Publish; Save Changes leaves it unpublished.
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   await expect(page.getByRole("button", { name: "Save & Publish" }).first()).toBeVisible();
   await page.getByRole("button", { name: "Save Changes" }).first().click();
   await expect(page.getByRole("heading", { name: "Content Library" })).toBeVisible();
@@ -517,7 +519,7 @@ test("unpublishing from the Resources tab hides the resource from learners; Save
 });
 
 test("deleting asks first, then removes the row, the file and the cover", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   await page.getByRole("button", { name: "Delete Resource" }).click();
   const dialog = page.getByRole("dialog", { name: "Delete this resource?" });
   await expect(dialog).toContainText(NEW_TITLE);
@@ -541,5 +543,5 @@ test("deleting asks first, then removes the row, the file and the cover", async 
   // Gone for learners and for the edit page.
   await openLearnerResources();
   await expect(learnerPage.getByText(NEW_TITLE)).toHaveCount(0);
-  expect((await page.goto(`/admin/content/resources/${resourceId}`))?.status()).toBe(404);
+  await expectNotFound(page, `/admin/content/resources/${resourceId}`, [NEW_TITLE]);
 });

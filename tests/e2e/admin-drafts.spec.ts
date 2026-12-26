@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient } from "../helpers/db";
+import { openPage } from "../helpers/open-page";
 
 /**
  * Unsaved admin form changes are kept in the browser (IndexedDB) and come
@@ -179,7 +180,7 @@ test("Cancel with changes asks first", async () => {
 });
 
 test("the resource form restores after a refresh", async () => {
-  await page.goto(`/admin/content/resources/${resourceId}`);
+  await openPage(page, `/admin/content/resources/${resourceId}`);
   await page.waitForLoadState("networkidle"); // typing before hydration can be lost
   await page.getByLabel("Description").fill("Draft text");
   await page.getByRole("radiogroup", { name: "Resource Type" }).getByRole("radio", { name: "Worksheet" }).click();
@@ -227,16 +228,16 @@ test("Escape twice keeps the course dialog usable", async () => {
 });
 
 test("a new-resource draft stays with its course", async () => {
-  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  await openPage(page, `/admin/content/resources/new?courseId=${courseId}`);
   await page.getByLabel("Resource Title").fill("For the first course");
   await expect.poll(() => storedDraft(page, `resource:new:${courseId}`)).not.toBeNull();
 
-  await page.goto(`/admin/content/resources/new?courseId=${otherCourseId}`);
+  await openPage(page, `/admin/content/resources/new?courseId=${otherCourseId}`);
   await expect(page.getByLabel("Assign to Topic / Course")).toHaveValue(otherCourseId);
   await expect(page.getByLabel("Resource Title")).toHaveValue("");
   await expect(page.getByRole("status")).toHaveCount(0);
 
-  await page.goto(`/admin/content/resources/new?courseId=${courseId}`);
+  await openPage(page, `/admin/content/resources/new?courseId=${courseId}`);
   await expect(page.getByLabel("Resource Title")).toHaveValue("For the first course");
   await page.getByRole("button", { name: "Discard" }).click();
   await expect.poll(() => storedDraft(page, `resource:new:${courseId}`)).toBeNull();

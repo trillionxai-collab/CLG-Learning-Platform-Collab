@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
 import { Badge } from "@/components/ui/Badge";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import type { CourseSummary } from "@/lib/catalog";
 import { formatDuration, lessonCountLabel } from "@/lib/format";
@@ -8,7 +8,7 @@ import { formatDuration, lessonCountLabel } from "@/lib/format";
 /** Discover grid card. A lock marks courses the learner can't open yet. */
 export function CourseCard({ course, hasAccess }: { course: CourseSummary; hasAccess: boolean }) {
   return (
-    <Link
+    <TapLink
       href={`/courses/${course.slug}`}
       className="group flex flex-col gap-gutter-sm"
     >
@@ -33,6 +33,6 @@ export function CourseCard({ course, hasAccess }: { course: CourseSummary; hasAc
           </Badge>
         )}
       </div>
-    </Link>
+    </TapLink>
   );
 }

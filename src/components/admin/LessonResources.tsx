@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import type { LessonResource } from "@/lib/admin-content";
 import { RESOURCE_TYPE_LABELS } from "@/lib/content-utils";
 
@@ -26,7 +26,7 @@ export function LessonResources({
       {resources.slice(0, SHOWN).map((r, i) => (
         <span key={r.id}>
           {i > 0 && " • "}
-          <Link
+          <TapLink
             href={`/admin/content/resources/${r.id}${back}`}
             title={`Edit ${r.title}`}
             className="inline-flex items-center gap-0.5 align-bottom text-on-surface hover:underline"
@@ -34,15 +34,15 @@ export function LessonResources({
             <Icon name="description" className="text-body-md" />
             {r.title}
             <span className="text-on-surface-variant">({RESOURCE_TYPE_LABELS[r.type] ?? r.type})</span>
-          </Link>
+          </TapLink>
         </span>
       ))}
       {more > 0 && (
         <>
           {" • "}
-          <Link href={moreHref} className="hover:text-on-surface hover:underline">
+          <TapLink href={moreHref} className="hover:text-on-surface hover:underline">
             +{more} more
-          </Link>
+          </TapLink>
         </>
       )}
     </>

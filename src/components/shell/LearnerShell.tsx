@@ -1,7 +1,7 @@
 import Image from "next/image";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import type { Viewer } from "@/lib/access";
 import { NavLinks } from "./NavLinks";
 
@@ -16,12 +16,12 @@ export function LearnerShell({ viewer, children }: { viewer: Viewer; children: R
   return (
     <div className="flex min-h-screen flex-col bg-surface">
       <header className="sticky top-0 z-30 flex h-12 items-center gap-gutter-sm border-b border-outline-variant bg-surface px-gutter-md md:h-14 md:gap-gutter-md">
-        <Link href="/" className="flex shrink-0 items-center gap-gutter-xs" aria-label="Cannalogic home">
+        <TapLink href="/" className="flex shrink-0 items-center gap-gutter-xs" aria-label="Cannalogic home">
           <Image src="/logo-mark.svg" alt="" width={32} height={32} priority className="h-7 w-7 md:h-8 md:w-8" />
           <span className="hidden font-headline text-headline-sm tracking-tight text-on-surface md:inline">
             Cannalogic
           </span>
-        </Link>
+        </TapLink>
 
         <form action="/" method="get" role="search" className="mx-auto flex min-w-0 max-w-xl flex-1 overflow-hidden rounded-full border border-outline-variant bg-surface focus-within:border-primary">
           <input
@@ -40,7 +40,7 @@ export function LearnerShell({ viewer, children }: { viewer: Viewer; children: R
           </button>
         </form>
 
-        <Link
+        <TapLink
           href="/profile"
           aria-label="Profile"
           title="Profile"
@@ -51,7 +51,7 @@ export function LearnerShell({ viewer, children }: { viewer: Viewer; children: R
           ) : (
             <span className="font-label text-label-md md:text-label-lg">{initial}</span>
           )}
-        </Link>
+        </TapLink>
       </header>
 
       <div className="flex flex-1">
@@ -61,7 +61,7 @@ export function LearnerShell({ viewer, children }: { viewer: Viewer; children: R
         >
           <NavLinks variant="rail" />
         </nav>
-        <div className="min-w-0 flex-1 pb-14 md:pb-0">{children}</div>
+        <div className="page-fade min-w-0 flex-1 pb-14 md:pb-0">{children}</div>
       </div>
 
       <nav

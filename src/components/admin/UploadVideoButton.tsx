@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { Field, fieldClass } from "@/components/admin/Field";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { TapLink } from "@/components/ui/TapLink";
 
 /** The library's "Upload Video": AD2b needs a course, so ask for it first. */
 export function UploadVideoButton({ courses }: { courses: { id: string; title: string }[] }) {
@@ -42,12 +42,12 @@ export function UploadVideoButton({ courses }: { courses: { id: string; title: s
               </select>
             </Field>
             {courseId ? (
-              <Link
+              <TapLink
                 href={`/admin/content/courses/${courseId}/lessons/new`}
                 className="inline-flex items-center justify-center rounded-full bg-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-on-primary hover:bg-on-primary-container"
               >
                 Continue
-              </Link>
+              </TapLink>
             ) : (
               <span className="inline-flex items-center justify-center rounded-full bg-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-on-primary opacity-50">
                 Continue

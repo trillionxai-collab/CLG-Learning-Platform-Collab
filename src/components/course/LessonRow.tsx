@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { formatClock } from "@/lib/format";
 
@@ -36,7 +36,7 @@ export function LessonRow({
   const icon = current ? "play_arrow" : state === "locked" ? "lock" : state === "completed" ? "check_circle" : null;
   return (
     <li>
-      <Link
+      <TapLink
         href={href}
         aria-current={current ? "true" : undefined}
         className={`flex items-center gap-gutter-sm p-gutter-sm ${
@@ -67,7 +67,7 @@ export function LessonRow({
             <p className="font-body text-body-sm text-on-surface-variant">{STATE_LABEL[state]}</p>
           )}
         </div>
-      </Link>
+      </TapLink>
     </li>
   );
 }
