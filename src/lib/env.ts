@@ -41,7 +41,7 @@ export const env = createEnv(
     // Overrides of the API base URLs. Only for tests (local mocks).
     "BUNNY_API_BASE",
     "RAZORPAY_API_BASE",
-    // When empty the CAPTCHA is skipped, except on Vercel production.
+    // When empty the CAPTCHA is skipped.
     "TURNSTILE_SECRET_KEY",
     // When empty the webhook is called without an Authorization header.
     "WHATSAPP_OTP_WEBHOOK_SECRET",

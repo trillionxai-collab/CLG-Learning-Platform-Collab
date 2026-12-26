@@ -10,6 +10,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(answer({ success: true }));
   vi.stubGlobal("fetch", fetchMock);
+  vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key");
   vi.stubEnv("TURNSTILE_SECRET_KEY", "secret-key");
   vi.stubEnv("VERCEL_ENV", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -23,26 +24,25 @@ afterEach(() => {
 
 const { verifyCaptcha } = await import("@/lib/turnstile");
 
-describe("verifyCaptcha with no secret", () => {
-  it("skips the check outside Vercel production", async () => {
-    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
-    for (const env of ["", "preview", "development"]) {
+// The CAPTCHA is on only with both keys: without one of them the codes are
+// still sent, also on Vercel production (the user's decision, 2026-12-26).
+describe("verifyCaptcha without both keys", () => {
+  it.each([
+    ["neither key", "", ""],
+    ["no secret", "site-key", ""],
+    ["no site key, so the form shows no CAPTCHA", "", "secret-key"],
+  ])("lets every send through with %s", async (_label, siteKey, secret) => {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", siteKey);
+    vi.stubEnv("TURNSTILE_SECRET_KEY", secret);
+    for (const env of ["", "preview", "production"]) {
       vi.stubEnv("VERCEL_ENV", env);
       await expect(verifyCaptcha(undefined)).resolves.toBe(true);
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
-  it("refuses on Vercel production, so a forgotten key is noticed", async () => {
-    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
-    vi.stubEnv("VERCEL_ENV", "production");
-    await expect(verifyCaptcha("token")).resolves.toBe(false);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(console.error).toHaveBeenCalled();
-  });
 });
 
-describe("verifyCaptcha with a secret", () => {
+describe("verifyCaptcha with both keys", () => {
   it.each([[undefined], [""], [42], [null], ["x".repeat(2049)]])("refuses token %# without asking", async (token) => {
     await expect(verifyCaptcha(token)).resolves.toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
