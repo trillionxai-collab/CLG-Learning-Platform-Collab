@@ -24,6 +24,8 @@ export type UserRow = {
   latestCoursePercent: number | null;
   /** A paid purchase. */
   hasAccess: boolean;
+  /** Joined while payments were off and has not paid: free for good. */
+  earlyAccess: boolean;
   /** The learner has a `duplicate` purchase: charged twice, refund by hand. */
   paidTwice: boolean;
   lastSignInAt: string | null;
@@ -75,6 +77,7 @@ export async function listUsers(input: { q?: string; access?: AccessFilter; page
     latestCourseTitle: row.latest_course_title,
     latestCoursePercent: row.latest_course_percent,
     hasAccess: row.has_access,
+    earlyAccess: row.joined_free && !row.has_access,
     paidTwice: row.has_duplicate,
     lastSignInAt: row.last_sign_in_at,
   }));
@@ -107,6 +110,8 @@ export type UserDetail = {
   lastSignInAt: string | null;
   /** The `paid` purchase, when there is one. */
   payment: UserPurchase | null;
+  /** Joined while payments were off and has not paid: free for good. */
+  earlyAccess: boolean;
   /** Every `duplicate` purchase, oldest first. */
   duplicates: UserPurchase[];
   courses: UserCourseProgress[];
@@ -123,7 +128,7 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
 
   const profile = await db
     .from("profiles")
-    .select("id, email, full_name, phone, role, created_at")
+    .select("id, email, full_name, phone, role, created_at, joined_free")
     .eq("id", id)
     .maybeSingle();
   if (profile.error) throw new Error(`Could not load user: ${profile.error.message}`);
@@ -196,6 +201,7 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
       }));
   }
 
+  const payment = all.find((p) => p.status === "paid") ?? null;
   return {
     id: profile.data.id,
     fullName: profile.data.full_name,
@@ -203,7 +209,8 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
     phone: profile.data.phone,
     joinedAt: profile.data.created_at,
     lastSignInAt: authUser.data.user?.last_sign_in_at ?? null,
-    payment: all.find((p) => p.status === "paid") ?? null,
+    payment,
+    earlyAccess: profile.data.joined_free && payment === null,
     duplicates: all.filter((p) => p.status === "duplicate"),
     courses,
     lessonsCompleted: courses.reduce((sum, c) => sum + c.completed, 0),

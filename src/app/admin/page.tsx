@@ -6,6 +6,7 @@ import { Thumbnail } from "@/components/ui/Thumbnail";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getOverviewStats, getRecentActivity, getTopCourses, type ActivityItem } from "@/lib/admin-stats";
 import { lessonCountLabel, timeAgo } from "@/lib/format";
+import { getPaymentSettings } from "@/lib/payments";
 
 const number = new Intl.NumberFormat("en-IN");
 
@@ -62,10 +63,11 @@ function ActivityRow({ item }: { item: ActivityItem }) {
 
 export default async function AdminOverviewPage() {
   await requireAdmin();
-  const [stats, topCourses, activity] = await Promise.all([
+  const [stats, topCourses, activity, payments] = await Promise.all([
     getOverviewStats(),
     getTopCourses(5),
     getRecentActivity(10),
+    getPaymentSettings(),
   ]);
 
   return (
@@ -83,19 +85,21 @@ export default async function AdminOverviewPage() {
         </ButtonLink>
       </div>
 
-      <section aria-label="Key numbers" className="grid grid-cols-2 gap-gutter-md lg:grid-cols-4">
+      <section aria-label="Key numbers" className={`grid grid-cols-2 gap-gutter-md ${payments.enabled ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         <Kpi
           label="Total Users"
           value={number.format(stats.totalUsers)}
           detail={`+${number.format(stats.newThisWeek)} this week`}
           detailTone="text-success"
         />
-        <Kpi
-          label="Paid Learners"
-          value={number.format(stats.paidUsers)}
-          detail={`of ${plural(stats.totalUsers, "user", "users")}`}
-          tone="text-primary"
-        />
+        {payments.enabled && (
+          <Kpi
+            label="Paid Learners"
+            value={number.format(stats.paidUsers)}
+            detail={`of ${plural(stats.totalUsers, "user", "users")}`}
+            tone="text-primary"
+          />
+        )}
         <Kpi
           label="Published Courses"
           value={number.format(stats.publishedCourses)}

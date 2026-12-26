@@ -10,10 +10,15 @@ import { getViewer } from "@/lib/access";
 import { formatLearned, formatMonthYear } from "@/lib/format";
 import { formatIndianMobile } from "@/lib/phone";
 import { getMyCourses, getProfileData } from "@/lib/library";
+import { getPaymentSettings } from "@/lib/payments";
 
 export default async function ProfilePage() {
   const viewer = await getViewer();
-  const [profile, courses] = await Promise.all([getProfileData(viewer.userId), getMyCourses(viewer.userId)]);
+  const [profile, courses, payments] = await Promise.all([
+    getProfileData(viewer.userId),
+    getMyCourses(viewer.userId),
+    getPaymentSettings(),
+  ]);
   const initial = (viewer.fullName || viewer.email).trim().charAt(0).toUpperCase() || "?";
 
   const stats = [
@@ -131,10 +136,12 @@ export default async function ProfilePage() {
           )}
         </div>
 
-        <div className="flex flex-col gap-gutter-sm">
-          <h2 className="font-headline text-headline-sm text-on-surface">Purchase History</h2>
-          <PurchaseHistory purchases={profile.purchases} />
-        </div>
+        {(payments.enabled || profile.purchases.length > 0) && (
+          <div className="flex flex-col gap-gutter-sm">
+            <h2 className="font-headline text-headline-sm text-on-surface">Purchase History</h2>
+            <PurchaseHistory purchases={profile.purchases} />
+          </div>
+        )}
       </section>
     </main>
   );

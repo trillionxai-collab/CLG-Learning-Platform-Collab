@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { AccessBadge } from "@/components/admin/AccessBadge";
 import { ClearPhoneButton } from "@/components/admin/ClearPhoneButton";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
@@ -7,6 +8,7 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { displayName, getUserDetail, type UserPurchase } from "@/lib/admin-users";
 import { formatDate, formatPaymentMethod, timeAgo } from "@/lib/format";
 import { formatInr } from "@/lib/money";
+import { getPaymentSettings } from "@/lib/payments";
 import { formatIndianMobile } from "@/lib/phone";
 
 const card = "rounded-md border border-outline-variant p-gutter-lg";
@@ -51,11 +53,16 @@ function Stat({ label, value }: { label: string; value: string }) {
 export default async function AdminUserDetailPage({ params }: PageProps<"/admin/users/[id]">) {
   await requireAdmin();
   const { id } = await params;
-  const user = await getUserDetail(id);
+  const [user, { enabled: paymentsOn }] = await Promise.all([getUserDetail(id), getPaymentSettings()]);
   if (!user) notFound();
 
   const name = displayName(user);
-  const hasAccess = user.payment !== null;
+  /** Why a learner without a payment has, or does not have, the courses. */
+  const unpaid = !paymentsOn
+    ? { title: "Full Access", detail: "Payments are off" }
+    : user.earlyAccess
+      ? { title: "Early Access", detail: "Joined while payments were off" }
+      : { title: "Free", detail: "No payment yet" };
 
   return (
     <main className="flex max-w-4xl flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-gutter-lg">
@@ -83,7 +90,11 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
           </span>
           <div className="flex min-w-0 flex-col items-start gap-gutter-xs">
             <p className="truncate font-headline text-headline-sm text-on-surface">{name}</p>
-            {hasAccess ? <Badge tone="success">Full Access</Badge> : <Badge>Free</Badge>}
+            {paymentsOn ? (
+              <AccessBadge paid={user.payment !== null} earlyAccess={user.earlyAccess} />
+            ) : (
+              <Badge tone="success">Full Access</Badge>
+            )}
           </div>
         </div>
         <dl className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2">
@@ -161,8 +172,8 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
             <p className="font-body text-body-md text-on-surface">{paymentLine(user.payment)}</p>
           ) : (
             <>
-              <p className="font-title text-title-sm text-on-surface">Free</p>
-              <p className="font-body text-body-md text-on-surface-variant">No payment yet</p>
+              <p className="font-title text-title-sm text-on-surface">{unpaid.title}</p>
+              <p className="font-body text-body-md text-on-surface-variant">{unpaid.detail}</p>
             </>
           )}
           {user.duplicates.map((dup) => (

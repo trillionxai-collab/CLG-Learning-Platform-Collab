@@ -67,7 +67,7 @@ describe("clearUserPhone", () => {
 });
 
 describe("listUsers", () => {
-  const row = (total: number) => ({
+  const row = (total: number, over: { has_access?: boolean; joined_free?: boolean } = {}) => ({
     id: ID,
     full_name: "A",
     email: "a@x.test",
@@ -78,6 +78,8 @@ describe("listUsers", () => {
     has_duplicate: true,
     last_sign_in_at: null,
     total,
+    joined_free: false,
+    ...over,
   });
 
   it("normalises a typed mobile, defaults a bad filter and bad page, and maps rows", async () => {
@@ -95,6 +97,19 @@ describe("listUsers", () => {
     });
     expect(result.total).toBe(31);
     expect(result.rows[0]).toMatchObject({ id: ID, paidTwice: true, hasAccess: false });
+  });
+
+  it("marks early access only for a learner who joined free and has not paid", async () => {
+    requireAdmin.mockResolvedValue();
+    const rpc = vi.fn(async () => ({
+      data: [row(3, { joined_free: true }), row(3, { joined_free: true, has_access: true }), row(3)],
+      error: null,
+    }));
+    createAdminClient.mockReturnValue({ rpc });
+    const { listUsers } = await import("@/lib/admin-users");
+
+    const { rows } = await listUsers({});
+    expect(rows.map((r) => r.earlyAccess)).toEqual([true, false, false]);
   });
 
   it("passes other text through and pages by 25", async () => {
@@ -143,5 +158,34 @@ describe("getUserDetail", () => {
     await expect(getUserDetail(ID)).resolves.toBeNull();
     expect(from).toHaveBeenCalledTimes(1);
     expect(getUserById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { joined_free: true, paid: false, earlyAccess: true },
+    { joined_free: true, paid: true, earlyAccess: false },
+    { joined_free: false, paid: false, earlyAccess: false },
+  ])("joined_free $joined_free, paid $paid: earlyAccess $earlyAccess", async ({ joined_free, paid, earlyAccess }) => {
+    requireAdmin.mockResolvedValue();
+    const profile = { id: ID, role: "learner", email: "a@x.test", full_name: "A", phone: null, created_at: "2026-12-01T00:00:00Z", joined_free };
+    const purchase = { status: "paid", razorpay_payment_id: "pay_1", receipt_no: "CL-1", method: "upi", amount_paise: 19900, paid_at: "2026-12-02T00:00:00Z", created_at: "2026-12-02T00:00:00Z" };
+    // Every list query ends in a different call, so the chain answers `rows` wherever it is awaited.
+    const chain = (rows: unknown[]) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        in: () => query,
+        order: () => query,
+        maybeSingle: async () => ({ data: profile, error: null }),
+        then: (resolve: (value: unknown) => void) => resolve({ data: rows, error: null }),
+      };
+      return query;
+    };
+    createAdminClient.mockReturnValue({
+      from: (table: string) => chain(table === "purchases" && paid ? [purchase] : []),
+      auth: { admin: { getUserById: async () => ({ data: { user: null }, error: null }) } },
+    });
+    const { getUserDetail } = await import("@/lib/admin-users");
+
+    await expect(getUserDetail(ID)).resolves.toMatchObject({ id: ID, earlyAccess });
   });
 });

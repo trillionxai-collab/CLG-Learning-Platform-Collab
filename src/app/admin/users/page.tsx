@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import { Badge } from "@/components/ui/Badge";
+import { AccessBadge } from "@/components/admin/AccessBadge";
 import { ChipLink } from "@/components/ui/Chip";
 import { Icon } from "@/components/ui/Icon";
 import { TapLink } from "@/components/ui/TapLink";
 import { requireAdmin } from "@/lib/admin-auth";
 import { displayName, listUsers, USERS_PER_PAGE, type AccessFilter, type UserRow } from "@/lib/admin-users";
 import { timeAgo } from "@/lib/format";
+import { getPaymentSettings } from "@/lib/payments";
 import { formatIndianMobile } from "@/lib/phone";
 
 const number = new Intl.NumberFormat("en-IN");
@@ -32,7 +33,7 @@ function href(q: string, access: AccessFilter, page = 1): string {
 const th = "px-gutter-md py-gutter-sm text-left font-label text-label-md uppercase tracking-wide text-on-surface-variant";
 const td = "px-gutter-md py-gutter-sm align-middle";
 
-function Row({ user }: { user: UserRow }) {
+function Row({ user, showAccess }: { user: UserRow; showAccess: boolean }) {
   const name = displayName(user);
   return (
     <tr>
@@ -70,17 +71,19 @@ function Row({ user }: { user: UserRow }) {
           </div>
         )}
       </td>
-      <td className={td}>
-        <div className="flex flex-wrap items-center gap-gutter-xs">
-          {user.hasAccess ? <Badge tone="success">Full Access</Badge> : <Badge>Free</Badge>}
-          {user.paidTwice && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-error-container px-gutter-sm py-0.5 font-label text-label-md text-on-error-container">
-              <Icon name="warning" className="text-label-md" />
-              Paid twice
-            </span>
-          )}
-        </div>
-      </td>
+      {showAccess && (
+        <td className={td}>
+          <div className="flex flex-wrap items-center gap-gutter-xs">
+            <AccessBadge paid={user.hasAccess} earlyAccess={user.earlyAccess} />
+            {user.paidTwice && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-error-container px-gutter-sm py-0.5 font-label text-label-md text-on-error-container">
+                <Icon name="warning" className="text-label-md" />
+                Paid twice
+              </span>
+            )}
+          </div>
+        </td>
+      )}
       <td className={`${td} font-body text-body-md tabular-nums text-on-surface-variant`}>
         {user.lastSignInAt ? timeAgo(user.lastSignInAt) : "Never"}
       </td>
@@ -90,10 +93,11 @@ function Row({ user }: { user: UserRow }) {
 
 export default async function AdminUsersPage({ searchParams }: PageProps<"/admin/users">) {
   await requireAdmin();
-  const params = await searchParams;
+  const [params, { enabled: paymentsOn }] = await Promise.all([searchParams, getPaymentSettings()]);
   const q = first(params.q);
   const accessParam = first(params.access);
-  const access: AccessFilter = accessParam === "paid" || accessParam === "free" ? accessParam : "all";
+  // With payments off nobody is "paid" or "free", so an old link's filter is ignored.
+  const access: AccessFilter = paymentsOn && (accessParam === "paid" || accessParam === "free") ? accessParam : "all";
   const requested = Number(first(params.page));
   const page = Number.isInteger(requested) && requested >= 1 ? requested : 1;
 
@@ -112,13 +116,15 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
       </div>
 
       <div className="flex flex-wrap items-center gap-gutter-md">
-        <nav aria-label="Access filter" className="flex gap-gutter-sm">
-          {TABS.map((tab) => (
-            <ChipLink key={tab.value} href={href(q, tab.value)} active={access === tab.value}>
-              {tab.label}
-            </ChipLink>
-          ))}
-        </nav>
+        {paymentsOn && (
+          <nav aria-label="Access filter" className="flex gap-gutter-sm">
+            {TABS.map((tab) => (
+              <ChipLink key={tab.value} href={href(q, tab.value)} active={access === tab.value}>
+                {tab.label}
+              </ChipLink>
+            ))}
+          </nav>
+        )}
         <form action="/admin/users" className="relative min-w-60 flex-1 md:max-w-md">
           {access !== "all" && <input type="hidden" name="access" value={access} />}
           <Icon
@@ -146,7 +152,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
           <table aria-label="Users" className="w-full min-w-[720px] border-collapse">
             <thead className="bg-surface-container-low">
               <tr>
-                {["Learner", "Latest Course", "Progress", "Access", "Last Login"].map((h) => (
+                {["Learner", "Latest Course", "Progress", ...(paymentsOn ? ["Access"] : []), "Last Login"].map((h) => (
                   <th key={h} scope="col" className={th}>
                     {h}
                   </th>
@@ -155,7 +161,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
             </thead>
             <tbody className="divide-y divide-outline-variant">
               {rows.map((user) => (
-                <Row key={user.id} user={user} />
+                <Row key={user.id} user={user} showAccess={paymentsOn} />
               ))}
             </tbody>
           </table>
