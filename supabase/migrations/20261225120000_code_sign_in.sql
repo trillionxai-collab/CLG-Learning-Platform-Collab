@@ -41,7 +41,7 @@ begin
   return jsonb_set(
     event,
     '{claims}',
-    (event -> 'claims')
+    coalesce(event -> 'claims', '{}'::jsonb)
       || jsonb_build_object(
            'user_role', coalesce(p_role, 'learner'),
            'signup_complete', p_signup_completed_at is not null
