@@ -143,7 +143,7 @@ const MSG = {
   wrongPassword: "Incorrect password.",
   captcha: "We couldn't check that you're human. Please try again.",
   currentPasswordRequired: "Enter your current password.",
-  emailUnverified: "Your email isn't verified, so you can change it directly.",
+  emailNeedsPhoneCode: "Confirm this change with a WhatsApp code.",
   noPhone: "Add a mobile number to your account first.",
   emailRecoveryExpired: "Your email change has expired. Please start again.",
   generic: "Something went wrong. Please try again.",
@@ -254,18 +254,13 @@ export async function setAvatar(input: { path: string }): Promise<ActionResult> 
 // ---------------------------------------------------------------------------
 
 /**
- * Starts an email change. The server decides the branch from
- * `profiles.email_verified_at`, never from the client:
- * - Verified email: Supabase emails a code to the new address and, with
- *   "secure email change", to the current one too (see `verifyEmailChange`).
- * - Unverified email (often a typo from sign-up): there is nothing to protect,
- *   so the address changes at once, with no code and no password, and stays
- *   unverified (`complete: true`). The user can then verify it.
- * Both refuse an address that belongs to another account.
+ * Starts the change of a verified email: Supabase emails a code to the new
+ * address and, with "secure email change", to the current one too (see
+ * `verifyEmailChange`). An unverified email has no address to prove the change
+ * with, so it goes through `startEmailRecovery` instead. An address that
+ * belongs to another account is refused.
  */
-export async function startEmailChange(
-  input: { newEmail: string },
-): Promise<{ ok: true; complete?: true } | { ok: false; error: string }> {
+export async function startEmailChange(input: { newEmail: string }): Promise<ActionResult> {
   const { userId } = await getUserAccess();
   const newEmail = typeof input.newEmail === "string" ? input.newEmail.trim().toLowerCase() : "";
   if (!z.email().safeParse(newEmail).success) return fail(MSG.invalidEmail);
@@ -274,19 +269,13 @@ export async function startEmailChange(
   const admin = createAdminClient();
   const own = await admin.from("profiles").select("email, email_verified_at").eq("id", userId).maybeSingle();
   if (own.error || !own.data) return fail(MSG.generic);
+  if (!own.data.email_verified_at) return fail(MSG.emailNeedsPhoneCode);
   // The row, not the session token: a token keeps the old address for up to
   // an hour after a server-side change.
   if (own.data.email.toLowerCase() === newEmail) return fail(MSG.sameEmail);
   const taken = await admin.from("profiles").select("id").eq("email", newEmail).maybeSingle();
   if (taken.error) return fail(MSG.generic);
   if (taken.data && taken.data.id !== userId) return fail(MSG.emailTaken);
-
-  if (!own.data.email_verified_at) {
-    const { error } = await admin.auth.admin.updateUserById(userId, { email: newEmail, email_confirm: true });
-    if (error) return fail(error.code === "email_exists" ? MSG.emailTaken : MSG.generic);
-    refreshProfile();
-    return { ok: true, complete: true };
-  }
 
   const supabase = await createServerClient();
   const { error } = await supabase.auth.updateUser({ email: newEmail });
@@ -510,32 +499,26 @@ export async function verifyPhoneChange(input: { code: string }): Promise<Action
 }
 
 // ---------------------------------------------------------------------------
-// Lost-email recovery
+// Email change with a WhatsApp code
 // ---------------------------------------------------------------------------
 
 const EMAIL_RECOVERY_COOKIE = "email_recovery";
 
 /**
- * For a user who can't open their verified email, so can't get the code a
- * normal change sends there. Proof is the current password plus a WhatsApp
- * code to the mobile already on the account. Everything else is refused before
- * anything is sent. The new address goes in a signed cookie.
+ * For a user whose current email can't confirm a change: they lost access to
+ * it, or never verified it. Proof is a WhatsApp code to the mobile already on
+ * the account. Everything else is refused before anything is sent. The new
+ * address goes in a signed cookie.
  */
-export async function startEmailRecovery(input: {
-  newEmail: string;
-  password: string;
-}): Promise<ActionResult> {
+export async function startEmailRecovery(input: { newEmail: string }): Promise<ActionResult> {
   const { userId } = await getUserAccess();
   const newEmail = typeof input.newEmail === "string" ? input.newEmail.trim().toLowerCase() : "";
   if (!z.email().safeParse(newEmail).success) return fail(MSG.invalidEmail);
-  const password = typeof input.password === "string" ? input.password : "";
-  if (!password) return fail(MSG.currentPasswordRequired);
 
   // Fail closed, as in `startEmailChange`.
   const admin = createAdminClient();
-  const own = await admin.from("profiles").select("email, email_verified_at, phone").eq("id", userId).maybeSingle();
+  const own = await admin.from("profiles").select("email, phone").eq("id", userId).maybeSingle();
   if (own.error || !own.data) return fail(MSG.generic);
-  if (!own.data.email_verified_at) return fail(MSG.emailUnverified);
   if (!own.data.phone) return fail(MSG.noPhone);
   if (own.data.email.toLowerCase() === newEmail) return fail(MSG.sameEmail);
   const taken = await admin.from("profiles").select("id").eq("email", newEmail).maybeSingle();
@@ -543,10 +526,6 @@ export async function startEmailRecovery(input: {
   if (taken.data && taken.data.id !== userId) return fail(MSG.emailTaken);
 
   try {
-    const checked = await checkPassword(own.data.email, password);
-    if (checked === "wrong") return fail(MSG.wrongPassword);
-    if (checked === "limited") return fail(MSG.rateLimited);
-
     (await cookies()).set(EMAIL_RECOVERY_COOKIE, signEmailRecovery(userId, newEmail), {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",

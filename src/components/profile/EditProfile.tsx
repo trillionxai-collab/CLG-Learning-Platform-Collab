@@ -69,8 +69,8 @@ function WhatsAppCodeField({ to, value, onChange }: { to: string; value: string;
  * "Edit Profile" button and dialog (Stitch 6): photo, name, mobile and email.
  * Name and photo save at once. A new mobile moves on to a step that asks for
  * the code sent to it on WhatsApp; a new email then to a step that asks for
- * the code sent to each address. Someone who can't open their old (verified)
- * email proves it is them with their password and a WhatsApp code instead.
+ * the code sent to each address. Someone who can't open their old email, or
+ * never verified it, proves it is them with a WhatsApp code instead.
  *
  * `contactOnly` is the admin profile's version: a settings row that changes
  * only the mobile and email, with the same checks.
@@ -87,7 +87,7 @@ export function EditProfile({
   userId: string;
   fullName: string;
   email: string;
-  /** An unverified email can be changed at once, with no code. */
+  /** An unverified email is changed with a WhatsApp code, not emailed ones. */
   emailVerified: boolean;
   /** E.164, or null when there is none. */
   phone: string | null;
@@ -139,13 +139,12 @@ export function EditProfile({
   /** The typed mobile differs from the saved one: the password shows. */
   const mobileChanging = mobile.replace(/\s/g, "") !== typedMobile(phone).replace(/\s/g, "");
 
-  /** Sends the email codes and moves to that step. */
+  /** Sends the codes the change needs (emailed, or on WhatsApp for an unverified email) and moves to that step. */
   async function beginEmailChange() {
-    const started = await startEmailChange({ newEmail });
+    const started = await (emailVerified ? startEmailChange : startEmailRecovery)({ newEmail });
     if (!started.ok) return setError(started.error);
-    // An unverified email is changed at once: no codes to enter.
-    if (started.complete) return setOpen(false);
-    setStep("verify");
+    setPhoneCode(""); // may still hold the code that confirmed a new mobile
+    setStep(emailVerified ? "verify" : "recover-code");
   }
 
   /** Recovery needs a verified email to be locked out of, and a mobile to prove it with. */
@@ -153,7 +152,6 @@ export function EditProfile({
 
   function beginRecovery() {
     setError(null);
-    setPassword("");
     setPhoneCode("");
     setRecoveryEmail(emailChanged() ? newEmail.trim() : "");
     setStep("recover");
@@ -388,7 +386,7 @@ export function EditProfile({
               <span className="font-body text-body-sm text-on-surface-variant">
                 {emailVerified
                   ? "Changing your email sends a code to your old and new address."
-                  : "Your email isn't verified yet, so it changes straight away. You can verify it from your profile."}
+                  : "Changing your email sends a code to your mobile on WhatsApp."}
               </span>
             </label>
             {recoveryLink}
@@ -487,7 +485,7 @@ export function EditProfile({
             onSubmit={(event) =>
               submitRecovery(
                 event,
-                () => startEmailRecovery({ newEmail: recoveryEmail, password }),
+                () => startEmailRecovery({ newEmail: recoveryEmail }),
                 () => setStep("recover-code"),
               )
             }
@@ -508,17 +506,6 @@ export function EditProfile({
                 className={inputClass}
               />
             </label>
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-on-surface">Current Password</span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className={inputClass}
-              />
-            </label>
             {error && (
               <p role="alert" className="font-body text-body-sm text-error">
                 {error}
@@ -529,7 +516,6 @@ export function EditProfile({
                 type="button"
                 onClick={() => {
                   setError(null);
-                  setPassword("");
                   setStep("edit");
                 }}
                 className={secondaryButton}
@@ -566,7 +552,7 @@ export function EditProfile({
                 onClick={() => {
                   setError(null);
                   setPhoneCode("");
-                  setStep("recover");
+                  setStep(emailVerified ? "recover" : "edit");
                 }}
                 className={secondaryButton}
               >

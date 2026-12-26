@@ -50,23 +50,43 @@ test.describe("verify email from the profile", () => {
 });
 
 test.describe("change an unverified email", () => {
-  test("changes to any free address with no code and stays unverified", async ({ page }) => {
+  test("needs the WhatsApp code sent to the account's mobile, and stays unverified", async ({ page }) => {
     const user = await unverifiedLearner(page);
     const newEmail = uniqueEmail("fixed");
     created.push(newEmail);
+    const savedEmail = async () =>
+      (await adminClient().from("profiles").select("email").eq("id", user.id).single()).data?.email;
 
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
+    const dialog = await openEditProfile(page);
     await dialog.getByLabel("Email").fill(newEmail);
+    const sent = await countWhatsApp(user.phone);
     await dialog.getByRole("button", { name: "Save Changes" }).click();
-    await expect(dialog).toBeHidden();
+    const code = await waitForWhatsAppCode(user.phone, sent);
 
+    await dialog.getByLabel(/Code sent on WhatsApp/).fill(code === "0000" ? "1111" : "0000");
+    await dialog.getByRole("button", { name: "Change Email" }).click();
+    await expect(dialog.getByText("That code is wrong or has expired.")).toBeVisible();
+    expect(await savedEmail()).toBe(user.email);
+
+    await dialog.getByLabel(/Code sent on WhatsApp/).fill(code);
+    await dialog.getByRole("button", { name: "Change Email" }).click();
+    await expect(dialog).toBeHidden();
     await expect(page.getByText(newEmail, { exact: true })).toBeVisible();
     await expect(page.getByText("Unverified", { exact: true })).toBeVisible();
-    expect(await countMail(newEmail)).toBe(0);
-    const { data } = await adminClient().from("profiles").select("email, email_verified_at").eq("id", user.id).single();
-    expect(data?.email).toBe(newEmail);
-    expect(data?.email_verified_at).toBeNull();
+    expect(await savedEmail()).toBe(newEmail);
+    expect(await emailVerifiedAt(user.id)).toBeNull();
+  });
+
+  test("going back from the code step returns to the form with the new email kept", async ({ page }) => {
+    await unverifiedLearner(page);
+    const newEmail = uniqueEmail("back");
+    const dialog = await openEditProfile(page);
+    await dialog.getByLabel("Email").fill(newEmail);
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await expect(dialog.getByLabel(/Code sent on WhatsApp/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await expect(dialog.getByLabel("Email")).toHaveValue(newEmail);
+    await expect(dialog.getByRole("button", { name: "Save Changes" })).toBeVisible();
   });
 
   test("refuses an address that belongs to another account", async ({ page }) => {
@@ -95,7 +115,7 @@ async function openEditProfile(page: Page) {
 }
 
 test.describe("lost access to the old email", () => {
-  test("password and a WhatsApp code move the account to a new email", async ({ page }) => {
+  test("a WhatsApp code alone moves the account to a new email", async ({ page }) => {
     const user = await verifiedLearner(page);
     const newEmail = uniqueEmail("recovered");
     created.push(newEmail);
@@ -103,7 +123,7 @@ test.describe("lost access to the old email", () => {
     const dialog = await openEditProfile(page);
     await dialog.getByRole("button", { name: LOST_EMAIL }).click();
     await dialog.getByLabel("New Email").fill(newEmail);
-    await dialog.getByLabel("Current Password").fill(user.password);
+    await expect(dialog.getByLabel("Current Password")).toHaveCount(0);
     const sent = await countWhatsApp(user.phone);
     await dialog.getByRole("button", { name: "Send WhatsApp Code" }).click();
     await dialog.getByLabel(/Code sent on WhatsApp/).fill(await waitForWhatsAppCode(user.phone, sent));
@@ -132,17 +152,6 @@ test.describe("lost access to the old email", () => {
     await expect(again.getByText("Confirm your new mobile")).toBeVisible();
   });
 
-  test("a wrong password sends no code", async ({ page }) => {
-    const user = await verifiedLearner(page);
-    const dialog = await openEditProfile(page);
-    await dialog.getByRole("button", { name: LOST_EMAIL }).click();
-    await dialog.getByLabel("New Email").fill(uniqueEmail("never"));
-    await dialog.getByLabel("Current Password").fill("not-the-password");
-    await dialog.getByRole("button", { name: "Send WhatsApp Code" }).click();
-    await expect(dialog.getByText("Incorrect password.")).toBeVisible();
-    expect(await countWhatsApp(user.phone)).toBe(0);
-  });
-
   test("is also offered when the old address's code is asked for", async ({ page }) => {
     await verifiedLearner(page);
     const newEmail = uniqueEmail("stuck");
@@ -156,7 +165,7 @@ test.describe("lost access to the old email", () => {
     await expect(dialog.getByLabel("New Email")).toHaveValue(newEmail);
   });
 
-  test("is not offered for an unverified email, which changes freely", async ({ page }) => {
+  test("is not offered for an unverified email, which needs no old address", async ({ page }) => {
     await unverifiedLearner(page);
     const dialog = await openEditProfile(page);
     await expect(dialog.getByLabel("Email")).toBeVisible();

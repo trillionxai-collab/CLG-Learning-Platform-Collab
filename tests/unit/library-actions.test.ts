@@ -243,13 +243,15 @@ describe("startEmailChange", () => {
     expect(updateUserById).not.toHaveBeenCalled();
   });
 
-  it("an unverified email changes at once with no code and stays unverified", async () => {
+  it("changes nothing for an unverified email: that needs a WhatsApp code", async () => {
     results["profiles.maybeSingle"] = [unverifiedProfile, free];
     const { startEmailChange } = await import("@/app/(learner)/actions");
-    expect(await startEmailChange({ newEmail: "new@test.local" })).toEqual({ ok: true, complete: true });
-    expect(updateUserById).toHaveBeenCalledWith(USER, { email: "new@test.local", email_confirm: true });
+    expect(await startEmailChange({ newEmail: "new@test.local" })).toEqual({
+      ok: false,
+      error: "Confirm this change with a WhatsApp code.",
+    });
+    expect(updateUserById).not.toHaveBeenCalled();
     expect(auth.updateUser).not.toHaveBeenCalled();
-    expect(updates().some((c) => JSON.stringify(c.args).includes("email_verified_at"))).toBe(false);
   });
 
   it("rejects an invalid address and the current address", async () => {
@@ -269,11 +271,8 @@ describe("startEmailChange", () => {
     expect(auth.updateUser).toHaveBeenCalledWith({ email: "before@test.local" });
   });
 
-  it.each([
-    ["verified", verifiedProfile],
-    ["unverified", unverifiedProfile],
-  ])("refuses an address already on another account (%s email)", async (_label, own) => {
-    results["profiles.maybeSingle"] = [own, { data: { id: "someone" } }];
+  it("refuses an address already on another account", async () => {
+    results["profiles.maybeSingle"] = [verifiedProfile, { data: { id: "someone" } }];
     const { startEmailChange } = await import("@/app/(learner)/actions");
     const taken = await startEmailChange({ newEmail: "taken@test.local" });
     expect(taken).toEqual({ ok: false, error: "This email is already registered." });
@@ -567,19 +566,22 @@ describe("email recovery", () => {
   const EXPIRED = "Your email change has expired. Please start again.";
 
   describe("startEmailRecovery", () => {
-    const start = async (input: { newEmail?: string; password?: string } = {}) => {
+    const start = async (input: { newEmail?: string } = {}) => {
       const { startEmailRecovery } = await import("@/app/(learner)/actions");
-      return startEmailRecovery({ newEmail: "  New@Test.Local ", password: "secret-pass", ...input });
+      return startEmailRecovery({ newEmail: "  New@Test.Local ", ...input });
     };
     const nothingSent = () => {
       expect(phoneCodes.sendPhoneCode).not.toHaveBeenCalled();
       expect(cookieJar.size).toBe(0);
     };
 
-    it("checks the password and sends a code to the mobile on the account", async () => {
-      results["profiles.maybeSingle"] = [own, free];
+    it.each([
+      ["a verified", own],
+      ["an unverified", { data: { ...own.data, email_verified_at: null } }],
+    ])("sends a code to the mobile on the account, with no password, for %s email", async (_label, row) => {
+      results["profiles.maybeSingle"] = [row, free];
       expect(await start()).toEqual({ ok: true });
-      expect(checkPassword).toHaveBeenCalledWith("me@test.local", "secret-pass");
+      expect(checkPassword).not.toHaveBeenCalled();
       expect(cookieJar.get("email_recovery")).toBe(`new@test.local|signed-for-${USER}`);
       expect(phoneCodes.sendPhoneCode).toHaveBeenCalledWith(PHONE);
       expect(updates()).toEqual([]);
@@ -588,30 +590,12 @@ describe("email recovery", () => {
 
     it.each([
       ["an invalid address", { newEmail: "nope" }, [own, free], "Enter a valid email address."],
-      ["no password", { password: "" }, [own, free], "Enter your current password."],
       ["the current address", { newEmail: "ME@test.local" }, [own, free], "That is already your email address."],
       ["a taken address", {}, [own, { data: { id: "someone" } }], "This email is already registered."],
-      [
-        "an unverified email",
-        {},
-        [{ data: { ...own.data, email_verified_at: null } }, free],
-        "Your email isn't verified, so you can change it directly.",
-      ],
       ["no mobile", {}, [{ data: { ...own.data, phone: null } }, free], "Add a mobile number to your account first."],
     ])("sends nothing for %s", async (_label, input, rows, error) => {
       results["profiles.maybeSingle"] = [...rows];
       expect(await start(input)).toEqual({ ok: false, error });
-      expect(checkPassword).not.toHaveBeenCalled();
-      nothingSent();
-    });
-
-    it.each([
-      ["wrong", "Incorrect password."],
-      ["limited", "Too many attempts. Please wait a minute and try again."],
-    ])("sends nothing when the password check is %s", async (result, error) => {
-      results["profiles.maybeSingle"] = [own, free];
-      checkPassword.mockResolvedValue(result);
-      expect(await start()).toEqual({ ok: false, error });
       nothingSent();
     });
 
