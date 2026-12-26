@@ -23,6 +23,7 @@ const LEARNER_MENU = [
   { from: "/", label: "My Courses", url: /\/my-courses$/ },
   { from: "/", label: "Saved", url: /\/saved$/ },
   { from: "/saved", label: "Discover", url: /\/$/ },
+  { from: "/saved", label: "You", url: /\/profile$/ },
 ];
 const ADMIN_MENU = [
   { from: "/admin", label: "Content", url: /\/admin\/content$/ },
@@ -54,13 +55,18 @@ test("each admin menu item reacts the moment it is tapped", async ({ page }) => 
   }
 });
 
-test("a filter chip, a course and a lesson react the moment they are tapped", async ({ page }) => {
+test("a filter chip, a course, a lesson and a setting react the moment they are tapped", async ({ page }) => {
   await signIn(page, "learner@test.local");
   const main = page.getByRole("main");
+  const lessons = main.getByRole("list", { name: "Lessons" }).getByRole("link");
+  // This learner has not paid: from a locked lesson, the free first one is a tap that moves.
+  await page.goto("/courses/vijaya-basics");
+  const lockedLesson = (await lessons.last().getAttribute("href"))!;
   for (const [from, link] of [
     ["/my-courses", main.getByRole("link", { name: /^In Progress/ })],
-    ["/", main.locator("a[href='/courses/vijaya-basics']")],
-    ["/courses/vijaya-basics", main.getByRole("list", { name: "Lessons" }).getByRole("link").first()],
+    ["/", main.getByRole("link", { name: /Vijaya Basics/ })],
+    [lockedLesson, lessons.first()],
+    ["/profile", main.getByRole("link", { name: "Edit profile" })],
   ] as const) {
     await page.goto(from);
     await page.waitForLoadState("networkidle");

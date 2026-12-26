@@ -507,7 +507,7 @@ test("course page matches AD2d", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
-test("a 1 MB PDF resource assigned to the course shows in the learner's Resources tab", async ({ page }) => {
+test("a 1 MB PDF resource assigned to the course shows in the learner's Resources panel", async ({ page }) => {
   await signIn(page, ADMIN);
   const storageRequests: string[] = [];
   page.on("request", (r) => {
@@ -548,8 +548,8 @@ test("a 1 MB PDF resource assigned to the course shows in the learner's Resource
   await expect(courseRow(page, "Small Worksheet")).toContainText("small.pdf • 1 MB");
 
   const lesson = await lessonByTitle("Level 1");
-  await learnerPage.goto(`/courses/${courseSlug}/lessons/${lesson.id}`);
-  await learnerPage.getByRole("tab", { name: /^Resources/ }).click();
+  await openPage(learnerPage, `/courses/${courseSlug}/lessons/${lesson.id}`);
+  await learnerPage.getByRole("button", { name: "Resources", exact: true }).click();
   await expect(learnerPage.getByRole("list", { name: "Resources" })).toContainText("Small Worksheet");
 });
 
@@ -606,8 +606,8 @@ test("a 20 MB PDF goes through the resumable upload and shows too", async ({ pag
   uploadedPaths.push(data!.file_path);
 
   const lesson = await lessonByTitle("Level 1");
-  await learnerPage.goto(`/courses/${courseSlug}/lessons/${lesson.id}`);
-  await learnerPage.getByRole("tab", { name: /^Resources/ }).click();
+  await openPage(learnerPage, `/courses/${courseSlug}/lessons/${lesson.id}`);
+  await learnerPage.getByRole("button", { name: "Resources", exact: true }).click();
   await expect(learnerPage.getByRole("list", { name: "Resources" })).toContainText("Big Guide");
   await expect(learnerPage.getByRole("list", { name: "Resources" })).toContainText("Small Worksheet");
 });

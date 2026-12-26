@@ -82,7 +82,9 @@ Payments are off until the admin turns them on (Admin Profile, Payments card). W
 - [ ] Razorpay test-mode payment, including the real webhook payload (the e2e tests use a stubbed checkout and hand-built webhook bodies)
 - [ ] Bunny playback progress events (Player.js) with a real library: confirm a lesson completes 3 seconds before the end
 - [ ] Email change on hosted Supabase: confirm whether both codes (old and new address) are required; local config has `double_confirm_changes = true`
-- [ ] Certificate print layout (print preview and a saved PDF)
+- [ ] On a real iPhone and a real Android phone: a tapped course starts its video with sound; Resources and "...more" open while the video keeps playing; "Up next" shows when a video ends in fullscreen
+- [ ] On both phones: "Download certificate" saves the PDF, and "Share certificate" opens the share menu and sends the PDF on WhatsApp
+- [ ] Leave a video paused for more than an hour, then press play: the video link lasts one hour, so check that it carries on
 
 ## Legal (client)
 

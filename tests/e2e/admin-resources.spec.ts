@@ -86,8 +86,9 @@ async function resourceRow() {
 }
 
 async function openLearnerResources() {
-  await learnerPage.goto(`/courses/${COURSE.toLowerCase().replaceAll(" ", "-")}/lessons/${lessonId}`);
-  await learnerPage.getByRole("tab", { name: /^Resources/ }).click();
+  await openPage(learnerPage, `/courses/${COURSE.toLowerCase().replaceAll(" ", "-")}/lessons/${lessonId}`);
+  await learnerPage.getByRole("button", { name: "Resources", exact: true }).click();
+  await expect(learnerPage.getByRole("dialog", { name: "Resources" })).toBeVisible();
   return learnerPage.getByRole("list", { name: "Resources" });
 }
 

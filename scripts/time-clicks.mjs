@@ -33,12 +33,15 @@ const LEARNER = [
   { name: "Discover", from: "/my-courses", link: "nav a[href='/']", to: /^\/$/, shape: "discover" },
   { name: "My Courses", from: "/", link: "nav a[href='/my-courses']", to: /^\/my-courses$/, shape: "my-courses" },
   { name: "Saved", from: "/", link: "nav a[href='/saved']", to: /^\/saved$/, shape: "saved" },
-  { name: "Profile", from: "/", link: "header a[href='/profile']", to: /^\/profile$/, shape: "profile" },
-  { name: "Course", from: "/", link: "main a[href='/courses/vijaya-basics']", to: /^\/courses\/[^/]+$/, shape: "course" },
+  { name: "You", from: "/", link: "header a[href='/profile']", to: /^\/profile$/, shape: "profile" },
+  { name: "Edit profile", from: "/profile", link: "main a[href='/profile/edit']", to: /^\/profile\/edit$/, shape: "profile-edit" },
+  { name: "Course", from: "/", link: "main a[href^='/courses/vijaya-basics/lessons/']", to: /\/lessons\//, shape: "lesson" },
   {
     name: "Lesson",
+    // The learner has not paid: from a locked lesson, the free first one is a tap that moves.
     from: "/courses/vijaya-basics",
-    link: "main ol a[href*='/lessons/']",
+    via: "main ol li:last-child a",
+    link: "main ol li:first-child a",
     to: /\/lessons\//,
     shape: "lesson",
   },
@@ -91,8 +94,16 @@ async function session(browser, email) {
   return page;
 }
 
-async function tap(page, item) {
+/** Opens the page to tap on: `from`, or the page that the link `via` on it leads to. */
+async function openStart(page, item) {
   await page.goto(BASE + item.from, { waitUntil: "networkidle" });
+  if (!item.via) return;
+  const href = await page.locator(item.via).getAttribute("href");
+  await page.goto(BASE + href, { waitUntil: "networkidle" });
+}
+
+async function tap(page, item) {
+  await openStart(page, item);
   const result = page.evaluate(watchTap, { to: item.to.source, timeout: 10_000 });
   await page.locator(item.link).filter({ visible: true }).first().click();
   return result;
@@ -122,7 +133,7 @@ async function check(page, items) {
   });
   for (const item of items) {
     hold = false;
-    await page.goto(BASE + item.from, { waitUntil: "networkidle" });
+    await openStart(page, item);
     hold = true;
     const result = page.evaluate(watchTap, { to: item.to.source, timeout: 10_000 });
     await page.locator(item.link).filter({ visible: true }).first().click();

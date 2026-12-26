@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
-import { createTestUser, deleteUsersByEmail } from "../helpers/db";
+import { adminClient, createTestUser, deleteUsersByEmail } from "../helpers/db";
+import { openPage } from "../helpers/open-page";
 import { getPayments, setPayments } from "../helpers/payments";
 
 /**
@@ -22,24 +23,36 @@ async function newLearner(): Promise<User> {
 
 const paymentSwitch = (page: Page) => page.getByRole("switch", { name: "Payments" });
 
-/** Discover, the course, its second lesson, Profile and /checkout, as someone with every course. */
+const unlockBanner = (page: Page) => page.getByRole("region", { name: "Unlock every course" });
+/** The second lesson, which is not the free preview, in the list beside the video. */
+const secondLesson = (page: Page) => page.getByRole("list", { name: "Lessons" }).getByRole("link").nth(1);
+
+/** Discover, the course, its second lesson, You and /checkout, as someone with every course. */
 async function expectNothingToPay(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("link", { name: /Vijaya Basics/ }).first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "All-Access Platform Pass" })).toHaveCount(0);
+  await expect(unlockBanner(page)).toHaveCount(0);
+  await expect(page.getByRole("main")).not.toContainText("₹");
 
+  // The course's address opens its video.
   await page.goto(COURSE);
-  await expect(page.getByText("You have full access")).toBeVisible();
-  await expect(page.getByRole("img", { name: "Locked" })).toHaveCount(0);
-  await expect(page.locator("main")).not.toContainText("₹");
-
-  await page.getByRole("list", { name: "Lessons" }).getByRole("link").nth(1).click();
   await expect(page.locator("iframe")).toBeVisible();
-  await expect(page.getByText("This lesson is part of the All-Access Pass")).toHaveCount(0);
+  await expect(secondLesson(page)).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("Locked");
+  await expect(page.getByRole("main")).not.toContainText("₹");
+
+  await secondLesson(page).click();
+  await expect(secondLesson(page)).toHaveAttribute("aria-current", "true");
+  await expect(page.locator("iframe")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.goto("/profile");
+  await expect(page.getByRole("link", { name: "Change password" })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText("₹");
 
   await page.goto("/checkout");
   await expect(page).toHaveURL(/\/my-courses$/);
+  await expect(unlockBanner(page)).toHaveCount(0);
 }
 
 test.describe.serial("payment switch", () => {
@@ -83,7 +96,22 @@ test.describe.serial("payment switch", () => {
     await expectNothingToPay(learner);
     await learner.goto("/profile");
     await expect(learner.getByRole("heading", { name: "Certificates" })).toBeVisible();
-    await expect(learner.getByRole("heading", { name: "Purchase History" })).toHaveCount(0);
+    await expect(learner.getByRole("link", { name: "Purchase history" })).toHaveCount(0);
+    // Someone who paid before the switch went off still finds the receipt.
+    const { error } = await adminClient().from("purchases").insert({
+      user_id: early.id,
+      razorpay_order_id: `order_${early.id}`,
+      razorpay_payment_id: `pay_${early.id}`,
+      amount_paise: 19900,
+      status: "paid",
+      receipt_no: `CL-2026-P${Math.floor(Math.random() * 1e6)}`,
+      paid_at: new Date().toISOString(),
+    });
+    if (error) throw error;
+    await learner.reload();
+    await learner.getByRole("link", { name: "Purchase history" }).click();
+    await expect(learner.getByRole("button", { name: /All-Access Pass/ })).toContainText("₹199");
+    await adminClient().from("purchases").delete().eq("user_id", early.id);
     await learner.close();
   });
 
@@ -120,11 +148,10 @@ test.describe.serial("payment switch", () => {
     const second = await browser.newPage();
     await signIn(second, late.email);
     await second.goto("/");
-    await expect(second.getByRole("region", { name: "All-Access Platform Pass" })).toContainText("₹299");
-    await second.goto(COURSE);
-    await expect(second.getByRole("region", { name: "Platform access" })).toContainText("₹299");
-    await second.getByRole("list", { name: "Lessons" }).getByRole("link").nth(1).click();
-    await expect(second.getByRole("dialog").getByRole("link", { name: "Unlock All (₹299)" })).toBeVisible();
+    await expect(unlockBanner(second)).toContainText("Unlock every course for ₹299");
+    await openPage(second, COURSE);
+    await secondLesson(second).click();
+    await expect(second.getByRole("dialog").getByRole("link", { name: "Unlock all for ₹299" })).toBeVisible();
     await second.goto("/checkout");
     await expect(second.getByRole("button", { name: "Pay ₹299" })).toBeVisible();
     await second.close();
