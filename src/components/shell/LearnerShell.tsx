@@ -8,14 +8,15 @@ import { SearchBox } from "./SearchBox";
 /**
  * The frame around the learner pages. Phones: logo, name and a search icon on
  * top, the menu at the bottom. Computers: logo, search box and the learner's
- * picture on top, the menu at the side.
+ * picture on top, the menu at the side. A page with a `BackHeader` shows that
+ * instead of the logo on phones.
  */
 export function LearnerShell({ viewer, children }: { viewer: Viewer; children: ReactNode }) {
   const initial = (viewer.fullName || viewer.email).trim().charAt(0).toUpperCase() || "?";
 
   return (
-    <div className="flex min-h-dvh flex-col bg-surface">
-      <header className="sticky top-0 z-30 flex h-12 items-center bg-surface pl-gutter-md pr-gutter-sm md:h-14 md:gap-gutter-lg md:px-gutter-lg">
+    <div className="group/shell flex min-h-dvh flex-col bg-surface">
+      <header className="sticky top-0 z-30 flex h-12 items-center bg-surface pl-gutter-md pr-gutter-sm max-md:group-has-data-back-header/shell:hidden md:h-14 md:gap-gutter-lg md:px-gutter-lg">
         <TapLink
           href="/"
           className="flex shrink-0 items-center gap-1.5 rounded md:w-[200px]"

@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Icon } from "@/components/ui/Icon";
+import { useState, type ReactNode } from "react";
 import { Modal } from "@/components/ui/Modal";
-import { formatDate, formatPaymentMethod, purchaseLine } from "@/lib/format";
-import { formatInr } from "@/lib/money";
+import { formatDate, formatPaymentMethod } from "@/lib/format";
 import type { ProfilePurchase } from "@/lib/library";
+import { formatInr } from "@/lib/money";
+import { AccountRowContent, accountRowClass } from "./AccountRow";
 
 /** Paid purchases; each row opens its receipt. */
 export function PurchaseHistory({ purchases }: { purchases: ProfilePurchase[] }) {
@@ -13,71 +13,56 @@ export function PurchaseHistory({ purchases }: { purchases: ProfilePurchase[] })
 
   if (purchases.length === 0) {
     return (
-      <p className="rounded-md border border-outline-variant p-gutter-md font-body text-body-md text-on-surface-variant">
+      <p className="px-gutter-md py-gutter-sm font-body text-body-md text-on-surface-variant md:px-gutter-sm">
         No purchases yet.
       </p>
     );
   }
 
-  const method = open ? formatPaymentMethod(open.method) : null;
+  // The method is unknown when the browser confirmed the payment before the webhook did.
+  const method = open && formatPaymentMethod(open.method);
   return (
     <>
-      <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant">
+      <ul>
         {purchases.map((purchase) => (
           <li key={purchase.id}>
-            <button
-              type="button"
-              onClick={() => setOpen(purchase)}
-              className="flex w-full items-center justify-between gap-gutter-md p-gutter-md text-left hover:bg-surface-container-low"
-            >
-              <span>
-                <span className="block font-title text-title-sm text-on-surface">
-                  Cannalogic All-Access Pass
-                </span>
-                <span className="block font-body text-body-sm tabular-nums text-on-surface-variant">
-                  {purchaseLine(purchase)}
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-gutter-xs">
-                <span className="font-title text-title-sm tabular-nums text-on-surface">
-                  {formatInr(purchase.amountPaise)}
-                </span>
-                <Icon name="chevron_right" className="text-title-md text-on-surface-variant" />
-              </span>
+            <button type="button" onClick={() => setOpen(purchase)} className={accountRowClass}>
+              <AccountRowContent
+                icon="receipt_long"
+                label="All-Access Pass"
+                detail={[formatDate(purchase.date), formatPaymentMethod(purchase.method)].filter(Boolean).join(" · ")}
+                end={<span className="font-medium tabular-nums">{formatInr(purchase.amountPaise)}</span>}
+              />
             </button>
           </li>
         ))}
       </ul>
 
-      <Modal open={open !== null} title="Order Receipt" onClose={() => setOpen(null)}>
+      <Modal sheet open={open !== null} title="Receipt" onClose={() => setOpen(null)}>
         {open && (
-          <dl className="flex flex-col gap-gutter-sm rounded-md border border-outline-variant p-gutter-md">
-            <p className="font-title text-title-sm text-on-surface">Cannalogic All-Access Pass</p>
-            {open.receiptNo && (
-              <Row label="Receipt No">
-                <span className="font-mono text-mono-sm tabular-nums">{open.receiptNo}</span>
-              </Row>
-            )}
-            <Row label="Date">{formatDate(open.date)}</Row>
-            {method && <Row label="Payment Method">{method}</Row>}
-            <div className="flex items-center justify-between gap-gutter-sm border-t border-outline-variant pt-gutter-sm">
-              <dt className="font-title text-title-sm text-on-surface">Total Paid</dt>
-              <dd className="font-title text-title-md tabular-nums text-primary">
-                {formatInr(open.amountPaise)}
-              </dd>
-            </div>
-          </dl>
+          <div>
+            <p className="pb-1.5 text-title-md text-on-surface">All-Access Pass</p>
+            <dl>
+              {open.receiptNo && <Row label="Receipt no.">{open.receiptNo}</Row>}
+              <Row label="Date">{formatDate(open.date)}</Row>
+              {method && <Row label="Paid with">{method}</Row>}
+              <div className="mt-1.5 flex justify-between gap-3 border-t border-outline-variant py-[9px] text-[14px] font-bold leading-5">
+                <dt>Total paid</dt>
+                <dd className="tabular-nums">{formatInr(open.amountPaise)}</dd>
+              </div>
+            </dl>
+          </div>
         )}
       </Modal>
     </>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-gutter-sm">
-      <dt className="font-body text-body-sm text-on-surface-variant">{label}</dt>
-      <dd className="text-right font-body text-body-sm tabular-nums text-on-surface">{children}</dd>
+    <div className="flex justify-between gap-3 py-[9px] text-body-md">
+      <dt className="text-on-surface-variant">{label}</dt>
+      <dd className="text-right tabular-nums text-on-surface">{children}</dd>
     </div>
   );
 }

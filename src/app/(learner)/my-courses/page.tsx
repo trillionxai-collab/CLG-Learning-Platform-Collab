@@ -19,7 +19,7 @@ export default async function MyCoursesPage({ searchParams }: PageProps<"/my-cou
   const tab = TABS.find((t) => t.key === requested)?.key ?? "all";
 
   const viewer = await getViewer();
-  const courses = await getMyCourses(viewer.userId);
+  const courses = await getMyCourses(viewer);
 
   const counts = {
     all: courses.length,
@@ -57,7 +57,7 @@ export default async function MyCoursesPage({ searchParams }: PageProps<"/my-cou
       ) : (
         <section aria-label="Courses" className="pt-gutter-xs md:pt-gutter-sm">
           {visible.map((course) => (
-            <CourseRow key={course.courseId} course={course} hasAccess={viewer.hasAccess} />
+            <CourseRow key={course.courseId} course={course} />
           ))}
         </section>
       )}
@@ -65,13 +65,12 @@ export default async function MyCoursesPage({ searchParams }: PageProps<"/my-cou
   );
 }
 
-function CourseRow({ course, hasAccess }: { course: MyCourse; hasAccess: boolean }) {
+function CourseRow({ course }: { course: MyCourse }) {
   const finished = course.percent === 100;
   return (
     <MediaRow
       size="lg"
-      // Without access the course's own address picks the free preview.
-      href={hasAccess ? `/courses/${course.slug}/lessons/${course.nextLessonId}` : `/courses/${course.slug}`}
+      href={`/courses/${course.slug}/lessons/${course.next.id}`}
       title={course.title}
       meta={finished ? "Completed" : `${course.completed} of ${course.total} lessons watched`}
       thumbnailPath={course.thumbnailPath}

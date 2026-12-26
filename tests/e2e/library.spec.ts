@@ -12,6 +12,7 @@ import {
   uniquePhone,
 } from "../helpers/db";
 import { clearMail, waitForCode } from "../helpers/mail";
+import { openPage } from "../helpers/open-page";
 import { countWhatsApp, waitForWhatsAppCode } from "../helpers/whatsapp";
 import { expectNotFound } from "../helpers/not-found";
 
@@ -188,44 +189,152 @@ test.describe("my courses", () => {
   });
 });
 
-test.describe("profile", () => {
-  test("editing the name updates the header initial and the profile name", async ({ page }) => {
-    await learner(page);
-    await page.goto("/profile");
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
-    await dialog.getByLabel("Full Name").fill("Zed Tester");
-    await dialog.getByRole("button", { name: "Save Changes" }).click();
-    await expect(dialog).toBeHidden();
+test.describe("you", () => {
+  /** The page itself, waiting until its form reacts. */
+  async function open(page: Page, path: string) {
+    await openPage(page, path);
+    return page.getByRole("main");
+  }
+  const SAVED = "Your changes are saved.";
+  const shown = (e164: string) => `+91 ${e164.slice(3, 8)} ${e164.slice(8)}`;
 
-    await expect(page.getByRole("heading", { name: "Zed Tester", level: 1 })).toBeVisible();
+  async function addPurchase(userId: string, method: string | null) {
+    const stamp = randomUUID();
+    const { error } = await db().from("purchases").insert({
+      user_id: userId,
+      razorpay_order_id: `order_${stamp}`,
+      razorpay_payment_id: `pay_${stamp}`,
+      amount_paise: 19900,
+      status: "paid",
+      receipt_no: `CL-2026-E${Math.floor(Math.random() * 1e6)}`,
+      method,
+      paid_at: "2026-11-27T10:00:00Z",
+    });
+    if (error) throw error;
+  }
+
+  test("photo, name and totals, then the rows in order", async ({ page }) => {
+    const user = await learner(page, { access: true });
+    await db().from("profiles").update({ full_name: "Meera Nair" }).eq("id", user.id);
+    await seedProgress(user.id, VIJAYA_ID, 4);
+    await seedProgress(user.id, CALM_ID, 1);
+    const { data } = await db().from("lesson_progress").select("seconds_watched").eq("user_id", user.id);
+    const minutes = Math.floor((data ?? []).reduce((sum, row) => sum + row.seconds_watched, 0) / 60);
+    const { error } = await db().from("certificates").insert({
+      user_id: user.id,
+      course_id: VIJAYA_ID,
+      credential_id: `CL-CERT-2026-T${Math.floor(Math.random() * 1e8)}`,
+      name_on_certificate: "Meera Nair",
+      course_title: "Vijaya Basics",
+      lesson_count: 4,
+      duration_seconds: 1980,
+      issued_at: "2026-12-20T10:00:00Z",
+    });
+    if (error) throw error;
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const main = await open(page, "/profile");
+    await expect(main.getByRole("heading", { name: "Meera Nair", level: 1 })).toBeVisible();
+    await expect(main.getByText(`2 courses · ${minutes}m learned · 1 certificate`, { exact: true })).toBeVisible();
+    // Verified: nothing to remind about.
+    await expect(main.getByText("isn't verified yet")).toHaveCount(0);
+
+    const next = (await lessonIds(CALM_ID))[1];
+    const watching = main.getByRole("region", { name: "Continue watching" });
+    await expect(watching.getByRole("link")).toHaveCount(1);
+    await expect(watching.getByRole("link")).toHaveAttribute("href", `/courses/calm-mind/lessons/${next}`);
+    await expect(main.getByRole("link", { name: /Vijaya Basics/ })).toContainText("Issued December 2026");
+
+    const order = await main
+      .getByRole("heading", { level: 2 })
+      .or(main.getByRole("navigation", { name: "Your account" }).getByRole("link"))
+      .or(main.getByRole("button", { name: "Sign out" }))
+      .evaluateAll((all) => all.map((el) => el.querySelector("span:not([aria-hidden])")?.textContent ?? el.textContent));
+    expect(order).toEqual([
+      "Continue watching",
+      "Certificates",
+      "Edit profile",
+      "Email and mobile",
+      "Change password",
+      "Purchase history",
+      "Sign out",
+    ]);
+
+    // Computers have My Courses in the side menu, so no second list here.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(watching).toBeHidden();
+  });
+
+  test("continue watching never offers a locked lesson", async ({ page }) => {
+    const user = await learner(page);
+    await seedProgress(user.id, VIJAYA_ID, 1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const main = await open(page, "/profile");
+    // Its free preview is watched and the next lesson is locked: nothing to continue.
+    await expect(main.getByRole("heading", { name: "Certificates" })).toBeVisible();
+    await expect(main.getByRole("region", { name: "Continue watching" })).toHaveCount(0);
+  });
+
+  test("a new learner sees what a certificate takes", async ({ page }) => {
+    await learner(page);
+    const main = await open(page, "/profile");
+    await expect(main.getByText("0 courses · 0 sec learned · 0 certificates", { exact: true })).toBeVisible();
+    await expect(main.getByText("Finish every lesson in a course to earn its certificate.")).toBeVisible();
+  });
+
+  test("each setting opens its own page, with a way back", async ({ page }) => {
+    await learner(page);
+    for (const [row, path] of [
+      ["Edit profile", "/profile/edit"],
+      ["Email and mobile", "/profile/contact"],
+      ["Change password", "/profile/password"],
+      ["Purchase history", "/profile/purchases"],
+    ]) {
+      const main = await open(page, "/profile");
+      await main.getByRole("link", { name: row }).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.getByRole("heading", { name: row, level: 1 })).toBeVisible();
+      await page.getByRole("link", { name: "Back" }).click();
+      await expect(page).toHaveURL(/\/profile$/);
+    }
+  });
+
+  test("on a phone a setting's page has the back arrow instead of the logo", async ({ page }) => {
+    await learner(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/profile/edit");
+    await expect(page.getByRole("link", { name: "Back" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Cannalogic home" })).toBeHidden();
+    await page.goto("/profile");
+    await expect(page.getByRole("link", { name: "Cannalogic home" })).toBeVisible();
+  });
+
+  test("editing the name updates the header initial and the You page", async ({ page }) => {
+    await learner(page);
+    const form = await open(page, "/profile/edit");
+    await form.getByLabel("Full name").fill("Zed Tester");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByText(SAVED)).toBeVisible();
     await expect(page.getByRole("link", { name: "Profile", exact: true })).toHaveText("Z");
+
+    await page.getByRole("link", { name: "Back" }).click();
+    await expect(page.getByRole("heading", { name: "Zed Tester", level: 1 })).toBeVisible();
   });
 
   test("a 100 KB png avatar shows in the header; a 3 MB file is rejected", async ({ page }) => {
     await learner(page);
-    await page.goto("/profile");
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
+    const form = await open(page, "/profile/edit");
+    const file = form.locator('input[type="file"]');
 
-    await dialog.locator('input[type="file"]').setInputFiles({
-      name: "big.png",
-      mimeType: "image/png",
-      buffer: Buffer.alloc(3 * MB, 1),
-    });
-    await expect(dialog.getByText("Image must be 2 MB or smaller")).toBeVisible();
+    await file.setInputFiles({ name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(3 * MB, 1) });
+    await expect(form.getByText("Image must be 2 MB or smaller")).toBeVisible();
 
-    await dialog.locator('input[type="file"]').setInputFiles({
-      name: "me.png",
-      mimeType: "image/png",
-      buffer: pngOfAboutBytes(100 * 1024),
-    });
-    await expect(dialog.getByText("Image must be 2 MB or smaller")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Save Changes" }).click();
-    await expect(dialog).toBeHidden();
+    await file.setInputFiles({ name: "me.png", mimeType: "image/png", buffer: pngOfAboutBytes(100 * 1024) });
+    await expect(form.getByText("Image must be 2 MB or smaller")).toHaveCount(0);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByText(SAVED)).toBeVisible();
 
     await expect(page.getByRole("link", { name: "Profile", exact: true }).locator("img")).toBeVisible();
-    // The old picture is replaced when the next one is saved.
   });
 
   test("changing email takes the codes from both addresses", async ({ page }) => {
@@ -236,21 +345,19 @@ test.describe("profile", () => {
     await clearMail(user.email);
     await clearMail(newEmail);
 
-    await page.goto("/profile");
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
-    await dialog.getByLabel("Email").fill(newEmail);
-    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    const form = await open(page, "/profile/contact");
+    await form.getByLabel("Email").fill(newEmail);
+    await form.getByRole("button", { name: "Save" }).click();
 
-    await expect(dialog.getByRole("heading", { name: "Confirm your new email" })).toBeVisible();
+    await expect(form.getByRole("heading", { name: "Confirm your new email" })).toBeVisible();
     const oldCode = await waitForCode(user.email, 0);
     const newCode = await waitForCode(newEmail, 0);
-    await dialog.getByLabel(`Code sent to ${user.email}`).fill(oldCode);
-    await dialog.getByLabel(`Code sent to ${newEmail}`).fill(newCode);
-    await dialog.getByRole("button", { name: "Confirm Email" }).click();
-    await expect(dialog).toBeHidden();
+    await form.getByLabel(`Code sent to ${user.email}`).fill(oldCode);
+    await form.getByLabel(`Code sent to ${newEmail}`).fill(newCode);
+    await form.getByRole("button", { name: "Confirm email" }).click();
+    await expect(form.getByText(SAVED)).toBeVisible();
 
-    await expect(page.getByText(newEmail, { exact: true })).toBeVisible();
+    await expect(form.getByLabel("Email")).toHaveValue(newEmail);
     const { data } = await db().from("profiles").select("email").eq("id", user.id).single();
     expect(data?.email).toBe(newEmail);
 
@@ -259,60 +366,56 @@ test.describe("profile", () => {
     await expect(page).not.toHaveURL(/\/auth/);
   });
 
-  test("a wrong email code is rejected and the dialog stays open", async ({ page }) => {
+  test("a wrong email code is rejected and the code step stays open", async ({ page }) => {
     const user = await learner(page);
     // Not a superstring of the old address: the mail catcher matches recipients by substring.
     const newEmail = uniqueEmail("changed");
     cleanup.push(() => deleteUsersByEmail([newEmail]));
-    await page.goto("/profile");
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
-    await dialog.getByLabel("Email").fill(newEmail);
-    await dialog.getByRole("button", { name: "Save Changes" }).click();
-    await dialog.getByLabel(`Code sent to ${user.email}`).fill("000000");
-    await dialog.getByLabel(`Code sent to ${newEmail}`).fill("000000");
-    await dialog.getByRole("button", { name: "Confirm Email" }).click();
-    await expect(dialog.getByText("That code is wrong or has expired.")).toBeVisible();
+    const form = await open(page, "/profile/contact");
+    await form.getByLabel("Email").fill(newEmail);
+    await form.getByRole("button", { name: "Save" }).click();
+    await form.getByLabel(`Code sent to ${user.email}`).fill("000000");
+    await form.getByLabel(`Code sent to ${newEmail}`).fill("000000");
+    await form.getByRole("button", { name: "Confirm email" }).click();
+    await expect(form.getByText("That code is wrong or has expired.")).toBeVisible();
+    await expect(form.getByRole("heading", { name: "Confirm your new email" })).toBeVisible();
   });
 
-  test("shows the email and mobile, and Edit Profile changes the mobile with a WhatsApp code", async ({ page }) => {
+  test("Email and mobile shows both, and changes the mobile with a WhatsApp code", async ({ page }) => {
     const user = await learner(page);
-    const shown = (e164: string) => `+91 ${e164.slice(3, 8)} ${e164.slice(8)}`;
-    await page.goto("/profile");
-    await expect(page.getByText(user.email, { exact: true })).toBeVisible();
-    await expect(page.getByText(shown(user.phone), { exact: true })).toBeVisible();
+    const form = await open(page, "/profile/contact");
+    await expect(form.getByLabel("Email")).toHaveValue(user.email);
+    const mobile = form.getByLabel("Mobile number");
+    await expect(mobile).toHaveValue(`${user.phone.slice(3, 8)} ${user.phone.slice(8)}`);
 
     const next = uniquePhone();
     const before = await countWhatsApp(next.e164);
-    await page.getByRole("button", { name: "Edit Profile" }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Profile" });
-    const mobile = dialog.getByPlaceholder("98765 43210");
-    await expect(mobile).toHaveValue(`${user.phone.slice(3, 8)} ${user.phone.slice(8)}`);
-
     await mobile.fill("");
     // Clearing it shows the password field, which the browser requires before it submits.
-    await dialog.getByLabel("Current Password").fill(user.password);
-    await dialog.getByRole("button", { name: "Save Changes" }).click();
-    await expect(dialog.getByText("Enter a valid 10-digit Indian mobile number.")).toBeVisible();
+    await form.getByLabel("Current password").fill(user.password);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByText("Enter a valid 10-digit Indian mobile number.")).toBeVisible();
 
     await mobile.fill(next.typed);
-    await dialog.getByLabel("Current Password").fill("wrong-password");
-    await dialog.getByRole("button", { name: "Save Changes" }).click();
-    await expect(dialog.getByText("Incorrect password.")).toBeVisible();
+    await form.getByLabel("Current password").fill("wrong-password");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByText("Incorrect password.")).toBeVisible();
     expect(await countWhatsApp(next.e164)).toBe(before);
 
-    await dialog.getByLabel("Current Password").fill(user.password);
-    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    await form.getByLabel("Current password").fill(user.password);
+    await form.getByRole("button", { name: "Save" }).click();
     const code = await waitForWhatsAppCode(next.e164, before);
-    const codeField = dialog.getByLabel(`Code sent on WhatsApp to ${shown(next.e164)}`);
+    const codeField = form.getByLabel(`Code sent on WhatsApp to ${shown(next.e164)}`);
     await codeField.fill(code === "0000" ? "1111" : "0000");
-    await dialog.getByRole("button", { name: "Confirm Mobile" }).click();
-    await expect(dialog.getByText("That code is wrong or has expired.")).toBeVisible();
+    await form.getByRole("button", { name: "Confirm mobile" }).click();
+    await expect(form.getByText("That code is wrong or has expired.")).toBeVisible();
 
     await codeField.fill(code);
-    await dialog.getByRole("button", { name: "Confirm Mobile" }).click();
-    await expect(dialog).toBeHidden();
-    await expect(page.getByText(shown(next.e164), { exact: true })).toBeVisible();
+    await form.getByRole("button", { name: "Confirm mobile" }).click();
+    await expect(form.getByText(SAVED)).toBeVisible();
+    await expect(mobile).toHaveValue(next.typed);
+    // The change is over: the password is not asked for (or kept) any more.
+    await expect(form.getByLabel("Current password")).toHaveCount(0);
     const { data } = await db().from("profiles").select("phone").eq("id", user.id).single();
     expect(data?.phone).toBe(next.e164);
 
@@ -321,71 +424,59 @@ test.describe("profile", () => {
     await expect(page).not.toHaveURL(/\/auth/);
   });
 
-  test("Change Password needs the current one, and the new one signs in", async ({ page }) => {
+  test("Change password needs the current one, and the new one signs in", async ({ page }) => {
     const user = await learner(page);
-    await page.goto("/profile");
-    await page.getByRole("button", { name: "Change Password" }).click();
-    const dialog = page.getByRole("dialog", { name: "Change Password" });
-    await expect(dialog.getByRole("link", { name: "Forgot password?" })).toHaveAttribute("href", "/auth/forgot");
+    const form = await open(page, "/profile/password");
+    await expect(form.getByRole("link", { name: "Forgot password?" })).toHaveAttribute("href", "/auth/forgot");
 
-    const submit = dialog.getByRole("button", { name: "Change Password" });
-    await dialog.getByLabel("Current Password").fill("not-the-password");
-    await dialog.getByLabel("New Password", { exact: true }).fill("a-new-password-1");
-    await dialog.getByLabel("Confirm New Password").fill("a-new-password-1");
+    const submit = form.getByRole("button", { name: "Change password" });
+    await form.getByLabel("Current password").fill("not-the-password");
+    await form.getByLabel("New password", { exact: true }).fill("a-new-password-1");
+    await form.getByLabel("Confirm new password").fill("a-new-password-1");
     await submit.click();
-    await expect(dialog.getByText("Incorrect password.")).toBeVisible();
+    await expect(form.getByText("Incorrect password.")).toBeVisible();
 
-    await dialog.getByLabel("Current Password").fill(user.password);
+    await form.getByLabel("Current password").fill(user.password);
     await submit.click();
-    await expect(dialog.getByText("Your password has been changed.")).toBeVisible();
-    await dialog.getByRole("button", { name: "Done" }).click();
-    await expect(dialog).toBeHidden();
+    await expect(form.getByText("Your password has been changed.")).toBeVisible();
 
     // This device stays signed in...
-    await page.reload();
-    await expect(page.getByText(user.email, { exact: true })).toBeVisible();
+    await page.goto("/profile/contact");
+    await expect(page.getByLabel("Email")).toHaveValue(user.email);
     // ...and only the new password works from now on.
     await page.context().clearCookies();
     await signIn(page, user.email, "a-new-password-1");
     await expect(page).not.toHaveURL(/\/auth/);
   });
 
-  test("stats, purchase history and the receipt", async ({ page }) => {
+  test("purchase history: each payment opens its receipt", async ({ page }) => {
     const user = await learner(page);
-    await seedProgress(user.id, VIJAYA_ID, 2);
-    const stamp = randomUUID();
-    const { error } = await db().from("purchases").insert({
-      user_id: user.id,
-      razorpay_order_id: `order_${stamp}`,
-      razorpay_payment_id: `pay_${stamp}`,
-      amount_paise: 19900,
-      status: "paid",
-      receipt_no: `CL-2026-E${Math.floor(Math.random() * 1e6)}`,
-      method: null,
-      paid_at: "2026-11-27T10:00:00Z",
-    });
-    if (error) throw error;
+    let main = await open(page, "/profile/purchases");
+    await expect(main.getByText("No purchases yet.")).toBeVisible();
 
-    await page.goto("/profile");
-    await expect(page.getByText("Courses", { exact: true }).locator("..")).toContainText("1");
-    await expect(page.getByText("Learned", { exact: true }).locator("..")).toContainText("0.3h");
-    const row = page.getByRole("button", { name: /Cannalogic All-Access Pass/ });
-    await expect(row).toContainText("Single platform fee • Nov 27, 2026 • CL-2026-E");
+    await addPurchase(user.id, null);
+    main = await open(page, "/profile/purchases");
+    const row = main.getByRole("button", { name: /All-Access Pass/ });
+    await expect(row).toContainText("Nov 27, 2026");
     await expect(row).toContainText("₹199");
     await expect(row).not.toContainText("null");
 
     await row.click();
-    const receipt = page.getByRole("dialog", { name: "Order Receipt" });
+    const receipt = page.getByRole("dialog", { name: "Receipt" });
+    await expect(receipt).toContainText("CL-2026-E");
     await expect(receipt).toContainText("Nov 27, 2026");
     await expect(receipt).toContainText("₹199");
-    await expect(receipt).not.toContainText("Course");
+    // How it was paid is not known, so it is left out.
+    await expect(receipt).not.toContainText("Paid with");
     await expect(receipt).not.toContainText("null");
+    await receipt.getByRole("button", { name: "Close" }).click();
+    await expect(receipt).toBeHidden();
   });
 
-  test("Sign Out ends the session", async ({ page }) => {
+  test("Sign out ends the session", async ({ page }) => {
     await learner(page);
     await page.goto("/profile");
-    await page.getByRole("button", { name: "Sign Out" }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/auth/);
   });
 });

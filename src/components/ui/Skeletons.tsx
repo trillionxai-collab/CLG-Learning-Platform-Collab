@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SettingPage } from "@/components/profile/SettingPage";
 
 /**
  * Grey placeholders, shown the moment a page is tapped (each page's
@@ -111,32 +112,45 @@ export function WatchSkeleton() {
   );
 }
 
-/** The learner's profile: the account box, then certificates and purchases. */
+/** You: photo and name, then rows. */
 export function ProfileSkeleton() {
   return (
-    <Frame
-      page="profile"
-      className="mx-auto grid w-full max-w-[1040px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md pb-gutter-xl md:px-gutter-lg lg:grid-cols-12 lg:gap-gutter-xl"
-    >
-      <div className="flex flex-col gap-gutter-lg rounded-md border border-outline-variant p-gutter-lg lg:col-span-5">
-        <div className="flex items-center gap-gutter-md">
-          <Bone className="h-16 w-16 shrink-0 !rounded-full" />
-          <Bone className="h-7 w-1/2" />
-        </div>
-        <Bone className="h-28 !rounded-md" />
-        <Bone className="h-16 !rounded-md" />
-        <Bone className="h-9 !rounded-full" />
-        <Bone className="h-9 !rounded-full" />
+    <Frame page="profile" className="max-w-[860px] md:pl-gutter-sm md:pr-gutter-lg">
+      <div className="flex items-center gap-gutter-md px-gutter-md pb-gutter-md pt-3 md:gap-gutter-lg md:px-gutter-sm md:pb-7">
+        <Bone className="h-18 w-18 shrink-0 !rounded-full md:h-28 md:w-28" />
+        <Lines />
       </div>
-      <div className="flex flex-col gap-gutter-lg lg:col-span-7">
-        {times(2, (i) => (
-          <div key={i} className="flex flex-col gap-gutter-sm">
-            <Bone className="h-6 w-36" />
-            <Bone className="h-20 !rounded-md" />
-          </div>
-        ))}
-      </div>
+      {times(6, (i) => (
+        <Row key={i} />
+      ))}
     </Frame>
+  );
+}
+
+function Row() {
+  return (
+    <div className="flex items-center gap-5 px-gutter-md py-[13px] md:px-gutter-sm">
+      <Bone className="h-6 w-6 shrink-0 !rounded-full" />
+      <Bone className="h-4 w-40" />
+    </div>
+  );
+}
+
+/** A page opened from You: its title is known already, the rest is a form or rows. */
+export function SettingSkeleton({ page, title, rows = false }: { page: string; title: string; rows?: boolean }) {
+  return (
+    <SettingPage title={title} rows={rows}>
+      <Frame page={page} className={rows ? "" : "flex flex-col gap-[18px]"}>
+        {rows
+          ? times(3, (i) => <Row key={i} />)
+          : times(3, (i) => (
+              <div key={i} className="flex flex-col gap-1.5">
+                <Bone className="h-4 w-28" />
+                <Bone className="h-12" />
+              </div>
+            ))}
+      </Frame>
+    </SettingPage>
   );
 }
 

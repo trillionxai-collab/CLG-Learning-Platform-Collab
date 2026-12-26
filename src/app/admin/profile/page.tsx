@@ -1,7 +1,6 @@
 import { signOut } from "@/app/(auth)/actions";
+import { AccountRows } from "@/components/admin/AccountRows";
 import { PaymentCard } from "@/components/admin/PaymentCard";
-import { ChangePassword } from "@/components/profile/ChangePassword";
-import { EditProfile } from "@/components/profile/EditProfile";
 import { VerifyEmail } from "@/components/profile/VerifyEmail";
 import { Icon } from "@/components/ui/Icon";
 import { requireAdmin } from "@/lib/admin-auth";
@@ -36,7 +35,7 @@ export default async function AdminProfilePage() {
             </p>
             {!viewer.emailVerified && (
               <div className="flex flex-wrap items-center gap-gutter-xs">
-                <VerifyEmail email={viewer.email} />
+                <VerifyEmail compact email={viewer.email} />
               </div>
             )}
           </div>
@@ -46,18 +45,7 @@ export default async function AdminProfilePage() {
         </span>
       </section>
 
-      <section className="divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant">
-        <EditProfile
-          contactOnly
-          userId={viewer.userId}
-          fullName={viewer.fullName}
-          email={viewer.email}
-          emailVerified={viewer.emailVerified}
-          phone={viewer.phone}
-          avatarUrl={viewer.avatarUrl}
-        />
-        <ChangePassword variant="row" />
-      </section>
+      <AccountRows email={viewer.email} emailVerified={viewer.emailVerified} phone={viewer.phone} />
 
       <PaymentCard enabled={payments.enabled} feeRupees={payments.feePaise / 100} keys={razorpayKeys()} />
 

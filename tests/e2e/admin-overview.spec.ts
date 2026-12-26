@@ -192,7 +192,7 @@ test("the admin profile shows the account, changes the password and signs out", 
   await page.getByRole("button", { name: "Security & Password" }).click();
   const dialog = page.getByRole("dialog", { name: "Change Password" });
   await dialog.getByLabel("Current Password").fill(user.password);
-  await dialog.getByLabel("New Password", { exact: true }).fill("a-new-password-1");
+  await dialog.getByLabel("New password", { exact: true }).fill("a-new-password-1");
   await dialog.getByLabel("Confirm New Password").fill("a-new-password-1");
   await dialog.getByRole("button", { name: "Change Password" }).click();
   await expect(dialog.getByText("Your password has been changed.")).toBeVisible();
@@ -222,7 +222,7 @@ test("the admin adds a mobile and changes the email from the profile", async ({ 
   const dialog = page.getByRole("dialog", { name: "Email & Mobile" });
   await open.click();
   await expect(dialog.getByLabel("Full Name")).toHaveCount(0);
-  await expect(dialog.getByLabel("Upload photo")).toHaveCount(0);
+  await expect(dialog.getByLabel("Change photo")).toHaveCount(0);
   // Recovery proves identity with a code to the mobile, and there is none yet.
   const lostEmail = dialog.getByRole("button", { name: "I can't access my old email" });
   await expect(lostEmail).toHaveCount(0);

@@ -79,7 +79,7 @@ test("a lesson page has no menu and keeps no empty space for it", async ({ page 
 
 test("no page scrolls sideways on a phone", async ({ page }) => {
   await page.setViewportSize(PHONE);
-  for (const path of ["/", "/?q=calm", "/my-courses", "/saved", "/profile", await freeLessonUrl(), "/checkout"]) {
+  for (const path of ["/", "/?q=calm", "/my-courses", "/saved", "/profile", "/profile/edit", "/profile/contact", "/profile/password", "/profile/purchases", await freeLessonUrl(), "/checkout"]) {
     await page.goto(path);
     await expect(page.getByRole("main")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(PHONE.width);

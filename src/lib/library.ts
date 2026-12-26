@@ -1,10 +1,11 @@
 import "server-only";
+import { entryLesson } from "@/lib/course-entry";
 import { numberLessons } from "@/lib/lesson-number";
-import { courseProgress } from "@/lib/progress";
+import { courseProgress, lessonPercent } from "@/lib/progress";
 import { createServerClient } from "@/lib/supabase/server";
 
 /**
- * Reads for My Courses, Saved, Profile and the certificate page. Run as the
+ * Reads for My Courses, Saved, You and the certificate page. Run as the
  * signed-in user (RLS), always filtered to that user. Only published courses
  * and lessons are shown.
  */
@@ -19,8 +20,15 @@ export type MyCourse = {
   completed: number;
   total: number;
   percent: number;
-  /** The first published lesson not yet completed (or the first lesson when all are done). */
-  nextLessonId: string;
+  /** The lesson a tap opens (`entryLesson`): the next unfinished one, or the free preview without access. */
+  next: {
+    id: string;
+    title: string;
+    thumbnailPath: string | null;
+    durationSeconds: number;
+    /** How much of it was played; 100 when it is finished, so there is nothing to continue. */
+    percent: number;
+  };
   /** Credential id when the course is complete and a certificate exists. */
   credentialId: string | null;
 };
@@ -29,12 +37,13 @@ export type MyCourse = {
  * Courses with at least one progress row, most recently watched first.
  * A course is complete at 100% by `courseProgress`.
  */
-export async function getMyCourses(userId: string): Promise<MyCourse[]> {
+export async function getMyCourses(viewer: { userId: string; hasAccess: boolean }): Promise<MyCourse[]> {
+  const { userId } = viewer;
   const supabase = await createServerClient();
   const { data: rows, error } = await supabase
     .from("lesson_progress")
     .select(
-      `lesson_id, completed_at, updated_at,
+      `lesson_id, watched_until, completed_at, updated_at,
        lessons!inner(course_id, status, courses!inner(id, slug, title, thumbnail_path, status))`,
     )
     .eq("user_id", userId)
@@ -52,11 +61,12 @@ export async function getMyCourses(userId: string): Promise<MyCourse[]> {
     byCourse.set(course.id, entry);
   }
 
+  const watched = new Map(rows.map((row) => [row.lesson_id, row.watched_until]));
   const courseIds = [...byCourse.keys()];
   const [lessons, certificates] = await Promise.all([
     supabase
       .from("lessons")
-      .select("id, course_id, duration_seconds")
+      .select("id, course_id, title, thumbnail_path, duration_seconds, is_free_preview")
       .in("course_id", courseIds)
       .eq("status", "published")
       .order("position"),
@@ -68,12 +78,13 @@ export async function getMyCourses(userId: string): Promise<MyCourse[]> {
   return [...byCourse.entries()]
     .sort(([, a], [, b]) => b.last.localeCompare(a.last))
     .flatMap(([courseId, { course, done }]) => {
-      const published = lessons.data.filter((l) => l.course_id === courseId);
-      const ids = published.map((l) => l.id);
-      if (ids.length === 0) return [];
-      const summary = courseProgress(ids, done);
+      const published = lessons.data
+        .filter((l) => l.course_id === courseId)
+        .map((l) => ({ ...l, isFreePreview: l.is_free_preview }));
       const doneSet = new Set(done);
-      const nextIndex = Math.max(0, ids.findIndex((id) => !doneSet.has(id)));
+      const next = entryLesson(published, doneSet, viewer.hasAccess);
+      if (!next) return [];
+      const summary = courseProgress(published.map((l) => l.id), done);
       return [
         {
           courseId,
@@ -82,7 +93,13 @@ export async function getMyCourses(userId: string): Promise<MyCourse[]> {
           thumbnailPath: course.thumbnail_path,
           durationSeconds: published.reduce((sum, l) => sum + l.duration_seconds, 0),
           ...summary,
-          nextLessonId: ids[nextIndex],
+          next: {
+            id: next.id,
+            title: next.title,
+            thumbnailPath: next.thumbnail_path ?? course.thumbnail_path,
+            durationSeconds: next.duration_seconds,
+            percent: lessonPercent(watched.get(next.id) ?? 0, next.duration_seconds, doneSet.has(next.id)) ?? 0,
+          },
           credentialId:
             summary.percent === 100
               ? (certificates.data.find((c) => c.course_id === courseId)?.credential_id ?? null)
@@ -191,48 +208,44 @@ export type ProfilePurchase = {
   receiptNo: string | null;
   amountPaise: number;
 };
-export type ProfileData = {
-  secondsWatched: number;
-  certificates: ProfileCertificate[];
-  purchases: ProfilePurchase[];
-};
 
-/** Everything the Profile page shows besides the viewer: watch time, certificates, paid purchases. */
-export async function getProfileData(userId: string): Promise<ProfileData> {
+/** Seconds really spent watching, all lessons together. */
+export async function getSecondsWatched(userId: string): Promise<number> {
   const supabase = await createServerClient();
-  const [progress, certificates, purchases] = await Promise.all([
-    supabase.from("lesson_progress").select("seconds_watched").eq("user_id", userId),
-    supabase
-      .from("certificates")
-      .select("credential_id, issued_at, course_title")
-      .eq("user_id", userId)
-      .order("issued_at", { ascending: false }),
-    supabase
-      .from("purchases")
-      .select("id, paid_at, created_at, method, receipt_no, amount_paise")
-      .eq("user_id", userId)
-      .eq("status", "paid")
-      .order("paid_at", { ascending: false }),
-  ]);
-  if (progress.error) throw new Error(`Could not load progress: ${progress.error.message}`);
-  if (certificates.error) throw new Error(`Could not load certificates: ${certificates.error.message}`);
-  if (purchases.error) throw new Error(`Could not load purchases: ${purchases.error.message}`);
+  const { data, error } = await supabase.from("lesson_progress").select("seconds_watched").eq("user_id", userId);
+  if (error) throw new Error(`Could not load progress: ${error.message}`);
+  return data.reduce((sum, p) => sum + p.seconds_watched, 0);
+}
 
-  return {
-    secondsWatched: progress.data.reduce((sum, p) => sum + p.seconds_watched, 0),
-    certificates: certificates.data.map((c) => ({
-      credentialId: c.credential_id,
-      courseTitle: c.course_title,
-      issuedAt: c.issued_at,
-    })),
-    purchases: purchases.data.map((p) => ({
-      id: p.id,
-      date: p.paid_at ?? p.created_at,
-      method: p.method,
-      receiptNo: p.receipt_no,
-      amountPaise: p.amount_paise,
-    })),
-  };
+/** The learner's certificates, newest first. */
+export async function getCertificates(userId: string): Promise<ProfileCertificate[]> {
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("certificates")
+    .select("credential_id, issued_at, course_title")
+    .eq("user_id", userId)
+    .order("issued_at", { ascending: false });
+  if (error) throw new Error(`Could not load certificates: ${error.message}`);
+  return data.map((c) => ({ credentialId: c.credential_id, courseTitle: c.course_title, issuedAt: c.issued_at }));
+}
+
+/** The learner's payments that went through, newest first. */
+export async function getPurchases(userId: string): Promise<ProfilePurchase[]> {
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("purchases")
+    .select("id, paid_at, created_at, method, receipt_no, amount_paise")
+    .eq("user_id", userId)
+    .eq("status", "paid")
+    .order("paid_at", { ascending: false });
+  if (error) throw new Error(`Could not load purchases: ${error.message}`);
+  return data.map((p) => ({
+    id: p.id,
+    date: p.paid_at ?? p.created_at,
+    method: p.method,
+    receiptNo: p.receipt_no,
+    amountPaise: p.amount_paise,
+  }));
 }
 
 /** The number of the learner's certificate for a course, or null when there is none yet. */
