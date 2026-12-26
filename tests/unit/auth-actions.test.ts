@@ -260,6 +260,29 @@ describe("completeSignup", () => {
     expect(auth.verifyOtp).toHaveBeenCalledWith({ token_hash: "hashed-token", type: "magiclink" });
   });
 
+  it.each([
+    ["a free mobile and email", [noProfile, noProfile]],
+    ["a taken mobile", [completedProfile]],
+    ["a taken email", [noProfile, completedProfile]],
+  ])("with no code sent to the mobile, says nothing about %s", async (_name, rows) => {
+    lookups = [...rows];
+    phoneCodes.hasPhoneCode.mockResolvedValueOnce(false);
+    expect(await actions.completeSignup(input)).toEqual({
+      ok: false,
+      error: "Your sign-up session has expired. Please sign up again.",
+    });
+    expect(phoneCodes.hasPhoneCode).toHaveBeenCalledWith("+919812345678");
+    expect(admin.from).not.toHaveBeenCalled();
+    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
+  });
+
+  it("creates nobody when the sent code can't be looked up", async () => {
+    lookups = [noProfile, noProfile];
+    phoneCodes.hasPhoneCode.mockRejectedValueOnce(new Error("down"));
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: GENERIC });
+    expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
+  });
+
   it("checks the mobile and email are free before it uses the code", async () => {
     lookups = [completedProfile];
     expect(await actions.completeSignup(input)).toEqual({ ok: false, error: MOBILE_TAKEN });

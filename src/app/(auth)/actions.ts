@@ -137,8 +137,8 @@ async function signInWithMagicLink(email: string): Promise<boolean> {
 
 /**
  * Send Verification. Stores nothing: no account, cookie or email. Checks the
- * CAPTCHA first, so a script cannot send codes. Refuses a registered mobile or an email on a finished account, then sends the 4-digit
- * WhatsApp code. If WhatsApp fails the user still goes on to the code step
+ * CAPTCHA first, so a script cannot send codes. Refuses a registered mobile or
+ * an email on a finished account, then sends the 4-digit WhatsApp code. If WhatsApp fails the user still goes on to the code step
  * (`whatsappSent: false`) and can resend. A code still in its 60 s wait
  * counts as sent.
  */
@@ -202,8 +202,8 @@ export async function verifyEmailOtp(input: {
 }
 
 /**
- * Verify & Create Account. In this order: check the mobile and email are
- * still free; check the WhatsApp code (uses it up); delete an unfinished old
+ * Verify & Create Account. In this order: check a code was sent to the
+ * mobile; check the mobile and email are still free; check the WhatsApp code (uses it up); delete an unfinished old
  * account holding the email; create the auth user (email marked confirmed in
  * Supabase; `profiles.email_verified_at` stays null); finish the profile;
  * clear the code; sign in; go to Discover. If creating the user or finishing
@@ -224,6 +224,15 @@ export async function completeSignup(input: {
   if (!email) return fail(MSG.invalidEmail);
   const phone = normalizeIndianMobile(input.phone);
   if (!phone) return fail(MSG.invalidPhone);
+
+  // This step has no CAPTCHA, so without a code sent to this mobile it must
+  // not say which mobiles and emails are registered.
+  try {
+    if (!(await hasPhoneCode(phone))) return fail(MSG.signupExpired);
+  } catch (e) {
+    console.error(e);
+    return fail(MSG.generic);
+  }
 
   const free = await signupAvailability(phone, email);
   if (!free.ok) return free;
