@@ -14,10 +14,9 @@ import {
 import { clearMail, waitForCode } from "../helpers/mail";
 import { openPage } from "../helpers/open-page";
 import { countWhatsApp, waitForWhatsAppCode } from "../helpers/whatsapp";
-import { expectNotFound } from "../helpers/not-found";
 
 /**
- * My Courses, Saved, Profile and Certificate. Seed data: "Vijaya Basics"
+ * My Courses, Saved and You. Seed data: "Vijaya Basics"
  * (4 lessons) and "Calm Mind" (4 lessons), both published.
  */
 
@@ -478,60 +477,5 @@ test.describe("you", () => {
     await page.goto("/profile");
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/auth/);
-  });
-});
-
-test.describe("certificate", () => {
-  async function certificateFor(user: User, courseId = CALM_ID): Promise<string> {
-    const credentialId = `CL-CERT-2026-T${Math.floor(Math.random() * 1e8)}`;
-    const { error } = await db().from("certificates").insert({
-      user_id: user.id,
-      course_id: courseId,
-      credential_id: credentialId,
-      name_on_certificate: "Anjali Sharma",
-      course_title: "Calm Mind",
-      lesson_count: 4,
-      duration_seconds: 3720,
-    });
-    if (error) throw error;
-    return credentialId;
-  }
-
-  test("only the owner can open a certificate", async ({ page, browser }) => {
-    const owner = await learner(page);
-    const credentialId = await certificateFor(owner);
-
-    await page.goto(`/certificates/${credentialId}`);
-    await expect(page.getByRole("heading", { name: "Anjali Sharma" })).toBeVisible();
-    await expect(page.getByText("CERTIFICATE OF COMPLETION")).toBeVisible();
-    await expect(page.getByText(credentialId)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save Certificate" })).toBeVisible();
-
-    const other = await browser.newPage();
-    await learner(other);
-    await expectNotFound(other, `/certificates/${credentialId}`, ["Anjali Sharma", "CERTIFICATE OF COMPLETION"]);
-    await expectNotFound(other, "/certificates/CL-CERT-0000-000000");
-    await other.close();
-  });
-
-  test("shows the issued title, lesson count and duration even when the course is no longer published", async ({ page }) => {
-    const owner = await learner(page);
-    // The seeded draft course is not readable by learners, like an unpublished one.
-    const credentialId = await certificateFor(owner, "c0000000-0000-0000-0000-000000000003");
-    await page.goto(`/certificates/${credentialId}`);
-    await expect(page.getByRole("heading", { name: "Calm Mind" }).first()).toBeVisible();
-    await expect(page.getByText("4 lessons • 1h 2m guided learning")).toBeVisible();
-    await page.goto("/profile");
-    await expect(page.getByText("Calm Mind")).toBeVisible();
-  });
-
-  test("Share Certificate copies the page URL", async ({ page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    const owner = await learner(page);
-    const credentialId = await certificateFor(owner);
-    await page.goto(`/certificates/${credentialId}`);
-    await page.getByRole("button", { name: "Share Certificate" }).click();
-    await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
   });
 });

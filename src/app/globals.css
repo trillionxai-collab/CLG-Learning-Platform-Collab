@@ -199,7 +199,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Certificate page: "Save Certificate" prints only the certificate frame. */
+/* Certificate page: printing keeps only the certificate. */
 @media print {
   body * {
     visibility: hidden;
