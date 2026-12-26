@@ -23,6 +23,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 ## Sign-up abuse
 
 - [ ] **Before sharing the site with real learners** (skipped for the first deploy, the user, 2026-12-26): in Cloudflare, create a Turnstile widget (mode Managed, region Rest of World) for `partner.cannalogic.in`, set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in Vercel, and redeploy. The CAPTCHA is on only when both are set. Without them codes are still sent, and a script could send codes to many different numbers
+- [ ] With no CAPTCHA, a script can also guess reset codes: 4 digits and 10 tries a day per number is a 1 in 1,000 chance per account per day, so about one account a day once there are 1,000. Before real learners join: the CAPTCHA above, or 6-digit codes (check the client's WhatsApp template first)
 - [ ] Supabase's own CAPTCHA protection (Auth, Attack Protection) stays **off**: our server does the check, and the switch would break sign-in
 - [ ] The privacy text names Cloudflare Turnstile
 - [ ] Auth, Sign In / Providers, Email: **Secure password change** is ON (local `config.toml` has it), so a session older than a day cannot set a new password straight through Supabase
