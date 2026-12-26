@@ -9,7 +9,8 @@ import { getViewer } from "@/lib/access";
 import { getPublishedCourse, getResumeLessonId } from "@/lib/catalog";
 import { formatClock, formatDuration, lessonCountLabel } from "@/lib/format";
 import { isSaved } from "@/lib/library";
-import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
+import { formatInr } from "@/lib/money";
+import { getPaymentSettings } from "@/lib/payments";
 
 const INCLUDES = [
   { icon: "layers", text: "All courses and lessons" },
@@ -23,9 +24,10 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
   const [viewer, course] = await Promise.all([getViewer(), getPublishedCourse(slug)]);
   if (!course) notFound();
 
-  const [resumeLessonId, saved] = await Promise.all([
+  const [resumeLessonId, saved, { feePaise }] = await Promise.all([
     viewer.hasAccess ? getResumeLessonId(viewer.userId, course.lessons) : null,
     isSaved(viewer.userId, { courseId: course.id }),
+    getPaymentSettings(),
   ]);
 
   return (
@@ -133,7 +135,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
           <>
             <div>
               <p className="font-headline text-headline-sm tabular-nums text-on-surface lg:text-display-lg">
-                {formatInr(PLATFORM_FEE_PAISE)}
+                {formatInr(feePaise)}
               </p>
               <p className="font-body text-body-sm text-on-surface-variant">
                 Single platform fee

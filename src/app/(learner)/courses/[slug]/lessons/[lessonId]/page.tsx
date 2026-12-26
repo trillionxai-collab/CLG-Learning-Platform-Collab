@@ -21,7 +21,8 @@ import {
 } from "@/lib/catalog";
 import { formatBytes, lessonCountLabel } from "@/lib/format";
 import { isSaved } from "@/lib/library";
-import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
+import { formatInr } from "@/lib/money";
+import { getPaymentSettings } from "@/lib/payments";
 import { courseProgress } from "@/lib/progress";
 
 const RESOURCE_TYPE_LABEL: Record<string, string> = {
@@ -43,7 +44,7 @@ export default async function WatchLessonPage({
   // The playlist only holds published lessons of a published course.
   const canWatch = canWatchLesson(viewer, { status: "published", is_free_preview: lesson.isFreePreview });
 
-  const [progress, resources, embedUrl, saved] = await Promise.all([
+  const [progress, resources, embedUrl, saved, { feePaise }] = await Promise.all([
     getLessonProgress(
       viewer.userId,
       course.lessons.map((l) => l.id),
@@ -53,6 +54,7 @@ export default async function WatchLessonPage({
     // video id) exists anywhere in the response.
     canWatch ? getLessonVideoId(lesson.id).then((videoId) => signEmbedUrl(videoId)) : null,
     isSaved(viewer.userId, { lessonId: lesson.id }),
+    getPaymentSettings(),
   ]);
 
   const completedIds = progress.filter((p) => p.completed).map((p) => p.lessonId);
@@ -72,7 +74,7 @@ export default async function WatchLessonPage({
   };
 
   return (
-    <UnlockModalProvider initialItem={canWatch ? null : lessonName}>
+    <UnlockModalProvider initialItem={canWatch ? null : lessonName} feePaise={feePaise}>
       <main className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md md:px-gutter-lg lg:grid-cols-12">
         <section className="flex min-w-0 flex-col gap-gutter-md lg:col-span-8">
           {embedUrl ? (
@@ -89,7 +91,7 @@ export default async function WatchLessonPage({
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-gutter-sm bg-on-surface/70 p-gutter-md text-center text-surface">
                 <Icon name="lock" className="text-display-lg" />
                 <p className="font-title text-title-md">This lesson is part of the All-Access Pass</p>
-                <ButtonLink href="/checkout">Unlock All ({formatInr(PLATFORM_FEE_PAISE)})</ButtonLink>
+                <ButtonLink href="/checkout">Unlock All ({formatInr(feePaise)})</ButtonLink>
               </div>
             </Thumbnail>
           )}

@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { useState } from "react";
 import { confirmCheckout, startCheckout } from "@/app/(learner)/actions";
-import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
+import { formatInr } from "@/lib/money";
 
 type RazorpaySuccess = {
   razorpay_order_id: string;
@@ -32,12 +32,22 @@ declare global {
 }
 
 /**
- * "Pay ₹199": creates the order on the server, then opens Razorpay Standard
+ * "Pay ₹…": creates the order on the server, then opens Razorpay Standard
  * Checkout (script loaded here only), which collects UPI, card or net banking
  * itself. On success the signed result goes to `confirmCheckout`; if that
  * fails the webhook still unlocks access once the payment is captured.
  */
-export function PayButton({ name, email, phone }: { name: string; email: string; phone: string }) {
+export function PayButton({
+  name,
+  email,
+  phone,
+  feePaise,
+}: {
+  name: string;
+  email: string;
+  phone: string;
+  feePaise: number;
+}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -90,7 +100,7 @@ export function PayButton({ name, email, phone }: { name: string; email: string;
         disabled={busy}
         className="rounded-full bg-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-on-primary transition-colors hover:bg-on-primary-container disabled:opacity-60"
       >
-        Pay {formatInr(PLATFORM_FEE_PAISE)}
+        Pay {formatInr(feePaise)}
       </button>
       <p role="status" aria-live="polite" className="min-h-5 font-body text-body-sm text-on-surface-variant">
         {message}

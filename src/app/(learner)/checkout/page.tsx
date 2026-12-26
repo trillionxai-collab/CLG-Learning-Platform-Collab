@@ -3,24 +3,25 @@ import { redirect } from "next/navigation";
 import { PayButton } from "@/components/checkout/PayButton";
 import { Icon } from "@/components/ui/Icon";
 import { getViewer } from "@/lib/access";
-import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
+import { formatInr } from "@/lib/money";
+import { getPaymentSettings } from "@/lib/payments";
 import { formatIndianMobile } from "@/lib/phone";
 import { createServerClient } from "@/lib/supabase/server";
 
-/** Checkout (Stitch 2b): the ₹199 summary, the account paying, and Razorpay's own payment window. */
+/** Checkout (Stitch 2b): the fee, the account paying, and Razorpay's own payment window. */
 export default async function CheckoutPage() {
   const viewer = await getViewer();
   if (viewer.hasAccess) redirect("/my-courses");
 
-  const { data, error } = await (await createServerClient())
-    .from("profiles")
-    .select("phone")
-    .eq("id", viewer.userId)
-    .maybeSingle();
+  const supabase = await createServerClient();
+  const [{ data, error }, { feePaise }] = await Promise.all([
+    supabase.from("profiles").select("phone").eq("id", viewer.userId).maybeSingle(),
+    getPaymentSettings(),
+  ]);
   if (error) throw new Error(`Could not load profile: ${error.message}`);
   const phone = data?.phone ?? "";
 
-  const price = formatInr(PLATFORM_FEE_PAISE);
+  const price = formatInr(feePaise);
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-col gap-gutter-lg px-gutter-md py-gutter-lg">
@@ -64,7 +65,7 @@ export default async function CheckoutPage() {
         </dl>
       </section>
 
-      <PayButton name={viewer.fullName} email={viewer.email} phone={phone} />
+      <PayButton name={viewer.fullName} email={viewer.email} phone={phone} feePaise={feePaise} />
 
       <p className="font-body text-body-sm text-on-surface-variant">
         Payments are processed securely by Razorpay (UPI, cards and net banking). Read our{" "}

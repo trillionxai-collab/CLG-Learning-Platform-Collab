@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { env } from "@/lib/env";
-import { PLATFORM_FEE_PAISE } from "@/lib/money";
+import { getPaymentSettings } from "@/lib/payments";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -36,12 +36,13 @@ export function verifyWebhookSignature(rawBody: string, signature: string): bool
 }
 
 /**
- * Creates a Razorpay order for the platform fee and stores the matching
- * `purchases` row (`status = 'created'`). The row's id is the order's receipt.
+ * Creates a Razorpay order for the platform fee as it is at this moment and
+ * stores the matching `purchases` row (`status = 'created'`). The row's id is the order's receipt.
  */
 export async function createOrder(
   userId: string,
-): Promise<{ orderId: string; amountPaise: typeof PLATFORM_FEE_PAISE; keyId: string }> {
+): Promise<{ orderId: string; amountPaise: number; keyId: string }> {
+  const { feePaise } = await getPaymentSettings();
   const purchaseId = randomUUID();
   const base = env.RAZORPAY_API_BASE ?? DEFAULT_API_BASE;
   const credentials = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
@@ -50,7 +51,7 @@ export async function createOrder(
     method: "POST",
     headers: { Authorization: `Basic ${credentials}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      amount: PLATFORM_FEE_PAISE,
+      amount: feePaise,
       currency: "INR",
       receipt: purchaseId,
       notes: { user_id: userId },
@@ -64,12 +65,12 @@ export async function createOrder(
     id: purchaseId,
     user_id: userId,
     razorpay_order_id: order.id,
-    amount_paise: PLATFORM_FEE_PAISE,
+    amount_paise: feePaise,
     status: "created",
   });
   if (error) throw new Error(`Could not store purchase: ${error.message}`);
 
-  return { orderId: order.id, amountPaise: PLATFORM_FEE_PAISE, keyId: env.RAZORPAY_KEY_ID };
+  return { orderId: order.id, amountPaise: feePaise, keyId: env.RAZORPAY_KEY_ID };
 }
 
 /**

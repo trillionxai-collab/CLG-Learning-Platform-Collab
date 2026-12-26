@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { TapLink } from "@/components/ui/TapLink";
-import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
+import { formatInr } from "@/lib/money";
 
 const UnlockContext = createContext<{ open: (itemName: string) => void } | null>(null);
 
@@ -22,9 +22,11 @@ export function useUnlockModal() {
  */
 export function UnlockModalProvider({
   initialItem = null,
+  feePaise,
   children,
 }: {
   initialItem?: string | null;
+  feePaise: number;
   children: ReactNode;
 }) {
   const [item, setItem] = useState<string | null>(initialItem);
@@ -94,7 +96,7 @@ export function UnlockModalProvider({
               href="/checkout"
               className="rounded-full bg-primary px-gutter-md py-gutter-xs font-label text-label-lg text-on-primary hover:bg-on-primary-container"
             >
-              Unlock All ({formatInr(PLATFORM_FEE_PAISE)})
+              Unlock All ({formatInr(feePaise)})
             </TapLink>
           </div>
         </div>

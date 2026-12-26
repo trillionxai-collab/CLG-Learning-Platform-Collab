@@ -24,6 +24,8 @@ vi.mock("@/lib/env", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => ({ insert }) }),
 }));
+// Not the starting fee, so a fee written into the code would be noticed.
+vi.mock("@/lib/payments", () => ({ getPaymentSettings: async () => ({ enabled: true, feePaise: 29900 }) }));
 
 const hmac = (data: string, secret: string) => createHmac("sha256", secret).update(data).digest("hex");
 
@@ -83,16 +85,16 @@ describe("createOrder", () => {
     fetchMock.mockReset();
     insert.mockClear();
     fetchMock.mockImplementation(
-      async () => new Response(JSON.stringify({ id: "order_abc", amount: 19900, currency: "INR" }), { status: 200 }),
+      async () => new Response(JSON.stringify({ id: "order_abc", amount: 29900, currency: "INR" }), { status: 200 }),
     );
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("creates a 19900 paise INR order with the purchase id as receipt, then stores a 'created' purchase", async () => {
+  it("creates an INR order for the admin's fee with the purchase id as receipt, then stores a 'created' purchase", async () => {
     const { createOrder } = await import("@/lib/razorpay");
     const result = await createOrder("user-1");
 
-    expect(result).toEqual({ orderId: "order_abc", amountPaise: 19900, keyId: "rzp_test_key" });
+    expect(result).toEqual({ orderId: "order_abc", amountPaise: 29900, keyId: "rzp_test_key" });
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://api.razorpay.com/v1/orders");
@@ -100,14 +102,14 @@ describe("createOrder", () => {
     const headers = new Headers(init?.headers);
     expect(headers.get("authorization")).toBe(`Basic ${Buffer.from(`rzp_test_key:${KEY_SECRET}`).toString("base64")}`);
     const sent = JSON.parse(String(init?.body));
-    expect(sent).toMatchObject({ amount: 19900, currency: "INR", notes: { user_id: "user-1" } });
+    expect(sent).toMatchObject({ amount: 29900, currency: "INR", notes: { user_id: "user-1" } });
 
     expect(insert).toHaveBeenCalledOnce();
     const row = insert.mock.calls[0][0];
     expect(row).toMatchObject({
       user_id: "user-1",
       razorpay_order_id: "order_abc",
-      amount_paise: 19900,
+      amount_paise: 29900,
       status: "created",
     });
     expect(row.id).toBe(sent.receipt);

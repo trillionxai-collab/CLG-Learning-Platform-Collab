@@ -1,9 +1,11 @@
 import { ButtonLink } from "@/components/ui/Button";
-import { formatInr, PLATFORM_FEE_PAISE } from "@/lib/money";
+import { formatInr } from "@/lib/money";
+import { getPaymentSettings } from "@/lib/payments";
 
 /** "All-Access Platform Pass" banner. Hidden once the learner has access. */
-export function UnlockBanner({ hasAccess }: { hasAccess: boolean }) {
+export async function UnlockBanner({ hasAccess }: { hasAccess: boolean }) {
   if (hasAccess) return null;
+  const { feePaise } = await getPaymentSettings();
 
   return (
     <section
@@ -16,7 +18,7 @@ export function UnlockBanner({ hasAccess }: { hasAccess: boolean }) {
         </h2>
         <p className="font-body text-body-sm text-on-primary-container">
           Your free account lets you browse every course &amp; material. Unlock full access with
-          a single platform fee of {formatInr(PLATFORM_FEE_PAISE)}.
+          a single platform fee of {formatInr(feePaise)}.
         </p>
       </div>
       <ButtonLink href="/checkout" className="shrink-0">
