@@ -67,6 +67,7 @@ const phoneCodes = {
     value?.endsWith(`|signed-for-${userId}`) ? value.split("|")[0] : null,
 };
 const checkPassword = vi.fn();
+const sendEmailChangedNotice = vi.fn();
 const verifyCaptcha = vi.fn();
 const cookieJar = new Map<string, string>();
 const cookieStore = {
@@ -86,6 +87,7 @@ const withCodeSignIn = vi.fn(async (_userId: string, run: () => Promise<unknown>
 });
 let checkedInside = 0;
 vi.mock("@/lib/code-sign-in", () => ({ withCodeSignIn }));
+vi.mock("@/lib/mail", () => ({ sendEmailChangedNotice }));
 vi.mock("@/lib/password-check", () => ({ checkPassword }));
 vi.mock("@/lib/turnstile", () => ({ verifyCaptcha }));
 vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
@@ -115,6 +117,7 @@ beforeEach(() => {
   phoneCodes.clearPhoneCode.mockReset().mockResolvedValue(undefined);
   checkPassword.mockReset().mockResolvedValue("ok");
   verifyCaptcha.mockReset().mockResolvedValue(true);
+  sendEmailChangedNotice.mockReset().mockResolvedValue(undefined);
   cookieJar.clear();
   withCodeSignIn.mockClear();
   checkedInside = 0;
@@ -641,6 +644,31 @@ describe("email recovery", () => {
       expect(updateUserById).toHaveBeenCalledWith(USER, { email: "new@test.local", email_confirm: true });
       expect(phoneCodes.clearPhoneCode).toHaveBeenCalledWith(PHONE);
       expect(cookieJar.size).toBe(0);
+    });
+
+    it("tells the old, verified address once the change is done", async () => {
+      startedHere();
+      results["profiles.maybeSingle"] = [own, free];
+      expect(await verify()).toEqual({ ok: true });
+      expect(sendEmailChangedNotice.mock.calls).toEqual([["me@test.local"]]);
+      expect(updateUserById.mock.invocationCallOrder[0]).toBeLessThan(
+        sendEmailChangedNotice.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("does not write to an old address nobody verified: it may be a stranger's", async () => {
+      startedHere();
+      results["profiles.maybeSingle"] = [{ data: { ...own.data, email_verified_at: null } }, free];
+      expect(await verify()).toEqual({ ok: true });
+      expect(sendEmailChangedNotice).not.toHaveBeenCalled();
+    });
+
+    it("tells nobody when the change fails", async () => {
+      startedHere();
+      results["profiles.maybeSingle"] = [own, free];
+      updateUserById.mockResolvedValue({ error: { message: "down" } });
+      expect((await verify()).ok).toBe(false);
+      expect(sendEmailChangedNotice).not.toHaveBeenCalled();
     });
 
     it("checks no code without a change this user started", async () => {

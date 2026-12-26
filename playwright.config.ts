@@ -76,6 +76,11 @@ export default defineConfig({
         // No CAPTCHA in e2e: the run must not depend on Cloudflare.
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: "",
         TURNSTILE_SECRET_KEY: "",
+        // The app's own mail goes to the local mail catcher.
+        SMTP_HOST: "127.0.0.1",
+        SMTP_PORT: "54325",
+        SMTP_USER: "",
+        SMTP_PASSWORD: "",
       },
       reuseExistingServer: !process.env.CI,
     },

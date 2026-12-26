@@ -107,7 +107,7 @@ enabled = true
 # Port to use for the email testing server web interface.
 port = 54324
 # Uncomment to expose additional ports for testing user applications that send emails.
-# smtp_port = 54325
+smtp_port = 54325
 # pop3_port = 54326
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
@@ -269,9 +269,9 @@ content_path = "./supabase/templates/code.html"
 # content_path = "./supabase/templates/invite.html"
 
 # Tells the old address that the account's email changed, for a user's own
-# change only (not the server-side one in lost-email recovery). The hosted project
-# has its own setting (see docs/launch-checklist.md). The text must not name
-# the new address: an unverified old address may belong to a stranger.
+# change only: after lost-email recovery, src/lib/mail.ts sends the same text.
+# The hosted project has its own setting (see docs/launch-checklist.md). The
+# text must not name the new address.
 [auth.email.notification.email_changed]
 enabled = true
 subject = "Your Cannalogic email address was changed"

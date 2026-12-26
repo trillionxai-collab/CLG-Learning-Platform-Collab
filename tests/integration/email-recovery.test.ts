@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { adminClient, assertLocalSupabase, createTestUser, deleteUsersByEmail, uniqueEmail } from "../helpers/db";
 import { countMail, waitForCode, waitForMail } from "../helpers/mail";
 
@@ -20,6 +20,7 @@ const client = () =>
   });
 const emails: string[] = [];
 
+afterEach(() => vi.unstubAllEnvs());
 afterAll(async () => {
   await deleteUsersByEmail(emails);
 });
@@ -75,15 +76,25 @@ describe("a server-side email change", () => {
     expect(data?.email).toBe(next);
   });
 
-  // Supabase sends its "email changed" notice for a user's own change only.
-  // Recovery changes the email from the server, so today it tells nobody.
-  it("sends the old address no notice", async () => {
+  // Supabase sends its "email changed" notice for a user's own change only, so
+  // after a server-side one the app sends it. If Supabase starts to, this
+  // counts two.
+  it("tells the old address once, from the app, without naming the new one", async () => {
+    vi.stubEnv("SMTP_HOST", "127.0.0.1");
+    vi.stubEnv("SMTP_PORT", "54325");
+    vi.stubEnv("SMTP_USER", "");
+    vi.stubEnv("SMTP_PASSWORD", "");
+    const { sendEmailChangedNotice } = await import("@/lib/mail");
     const user = await createTestUser();
     const next = uniqueEmail("quiet");
     emails.push(user.email, next);
     await recover(user.id, next);
+    await sendEmailChangedNotice(user.email);
+    const mail = await waitForMail(user.email, "Your Cannalogic email address was changed");
+    expect(mail).toContain("If you didn't make this change");
+    expect(mail).not.toContain(next);
     await new Promise((r) => setTimeout(r, 3000));
-    expect(await countMail(user.email)).toBe(0);
+    expect(await countMail(user.email)).toBe(1);
   }, 15_000);
 });
 

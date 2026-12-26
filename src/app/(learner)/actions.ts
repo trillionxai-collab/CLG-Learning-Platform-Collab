@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { ActionResult } from "@/app/(auth)/actions";
 import { getUserAccess, isOwnAvatarPath } from "@/lib/access";
 import { withCodeSignIn } from "@/lib/code-sign-in";
+import { sendEmailChangedNotice } from "@/lib/mail";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { checkPassword } from "@/lib/password-check";
 import {
@@ -550,7 +551,7 @@ export async function startEmailRecovery(input: { newEmail: string }): Promise<A
  * Checks the WhatsApp code and moves the account to the address from the
  * signed cookie. The new address has not been proved, so it is marked
  * unverified first: if anything fails halfway, the safe side is left. The old
- * address is not told: Supabase sends its notice only for a user's own change.
+ * address is told if it was verified; if not, it may be a stranger's.
  */
 export async function verifyEmailRecovery(input: { code: string }): Promise<ActionResult> {
   const { userId } = await getUserAccess();
@@ -560,9 +561,9 @@ export async function verifyEmailRecovery(input: { code: string }): Promise<Acti
   const code = typeof input.code === "string" ? input.code.trim() : "";
 
   const admin = createAdminClient();
-  const own = await admin.from("profiles").select("email_verified_at, phone").eq("id", userId).maybeSingle();
+  const own = await admin.from("profiles").select("email, email_verified_at, phone").eq("id", userId).maybeSingle();
   if (own.error || !own.data) return fail(MSG.generic);
-  const { phone, email_verified_at: verifiedAt } = own.data;
+  const { email: oldEmail, phone, email_verified_at: verifiedAt } = own.data;
   if (!phone) return fail(MSG.noPhone);
 
   try {
@@ -588,6 +589,7 @@ export async function verifyEmailRecovery(input: { code: string }): Promise<Acti
 
   cookieStore.delete(EMAIL_RECOVERY_COOKIE);
   await clearPhoneCode(phone).catch((e) => console.error(e));
+  if (verifiedAt) await sendEmailChangedNotice(oldEmail);
   refreshProfile();
   return { ok: true };
 }

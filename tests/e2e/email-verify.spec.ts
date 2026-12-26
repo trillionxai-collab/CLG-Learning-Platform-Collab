@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, uniqueEmail, uniquePhone } from "../helpers/db";
-import { countMail, waitForCode } from "../helpers/mail";
+import { countMail, waitForCode, waitForMail } from "../helpers/mail";
 import { countWhatsApp, waitForWhatsAppCode } from "../helpers/whatsapp";
 
 // Emails go to the local mail catcher and WhatsApp codes to the local mock.
@@ -74,6 +74,8 @@ test.describe("change an unverified email", () => {
     await expect(page.getByText(newEmail, { exact: true })).toBeVisible();
     await expect(page.getByText("Unverified", { exact: true })).toBeVisible();
     expect(await savedEmail()).toBe(newEmail);
+    // Nobody proved the old address, so it may be a stranger's: it gets nothing.
+    expect(await countMail(user.email)).toBe(0);
     expect(await emailVerifiedAt(user.id)).toBeNull();
   });
 
@@ -132,7 +134,9 @@ test.describe("lost access to the old email", () => {
 
     await expect(page.getByText(newEmail, { exact: true })).toBeVisible();
     await expect(page.getByText("Unverified", { exact: true })).toBeVisible();
-    expect(await countMail(user.email)).toBe(0);
+    const notice = await waitForMail(user.email, "Your Cannalogic email address was changed");
+    expect(notice).not.toContain(newEmail);
+    expect(await countMail(user.email)).toBe(1);
     expect(await emailVerifiedAt(user.id)).toBeNull();
 
     // The session still works for the next steps: verify the new address...

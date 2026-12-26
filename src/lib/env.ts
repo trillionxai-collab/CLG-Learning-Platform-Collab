@@ -30,6 +30,11 @@ export const env = createEnv(
     WHATSAPP_OTP_WEBHOOK_URL: () => process.env.WHATSAPP_OTP_WEBHOOK_URL,
     WHATSAPP_OTP_WEBHOOK_SECRET: () => process.env.WHATSAPP_OTP_WEBHOOK_SECRET,
     PHONE_CODE_SECRET: () => process.env.PHONE_CODE_SECRET,
+    // The app's own mail (the same mailbox Supabase sends from)
+    SMTP_HOST: () => process.env.SMTP_HOST,
+    SMTP_PORT: () => process.env.SMTP_PORT,
+    SMTP_USER: () => process.env.SMTP_USER,
+    SMTP_PASSWORD: () => process.env.SMTP_PASSWORD,
   },
   [
     ...publicOptional,
@@ -40,5 +45,10 @@ export const env = createEnv(
     "TURNSTILE_SECRET_KEY",
     // When empty the webhook is called without an Authorization header.
     "WHATSAPP_OTP_WEBHOOK_SECRET",
+    // With no host the app sends no mail; Vercel production logs it.
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USER",
+    "SMTP_PASSWORD",
   ],
 );
