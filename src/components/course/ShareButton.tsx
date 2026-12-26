@@ -1,15 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { Icon } from "@/components/ui/Icon";
+import { PillButton } from "@/components/ui/PillButton";
 
-/** Copies the current lesson URL. */
-export function ShareButton() {
+/** Shares this lesson's link through the device's own share menu, or copies it where there is none. */
+export function ShareButton({ title }: { title: string }) {
   const [copied, setCopied] = useState(false);
 
   async function share() {
+    const url = window.location.href;
+    if (navigator.share) {
+      // Closing the menu without choosing an app is not an error.
+      await navigator.share({ title, url }).catch(() => {});
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -18,13 +24,8 @@ export function ShareButton() {
   }
 
   return (
-    <button
-      type="button"
-      onClick={share}
-      className="inline-flex items-center gap-gutter-xs rounded-full bg-surface-container px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container-high"
-    >
-      <Icon name={copied ? "check" : "share"} className="text-title-md" />
+    <PillButton icon={copied ? "check" : "share"} onClick={share}>
       <span aria-live="polite">{copied ? "Link copied" : "Share"}</span>
-    </button>
+    </PillButton>
   );
 }

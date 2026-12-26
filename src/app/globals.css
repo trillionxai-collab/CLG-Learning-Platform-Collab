@@ -169,9 +169,9 @@ body {
   }
 }
 
-/* Panels under the video slide up on phones. */
-@media (prefers-reduced-motion: no-preference) and (width < 64rem) {
-  .sheet-in {
+/* Panels under the video and pop-ups slide up on phones. */
+@utility sheet-in {
+  @media (prefers-reduced-motion: no-preference) and (width < 48rem) {
     animation: sheet-in 200ms var(--ease-surface-enter);
   }
 }

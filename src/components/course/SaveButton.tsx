@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { toggleSaved } from "@/app/(learner)/actions";
 import { Icon } from "@/components/ui/Icon";
+import { PillButton } from "@/components/ui/PillButton";
 
 type Target = { courseId: string; lessonId?: never } | { lessonId: string; courseId?: never };
 
@@ -51,14 +52,8 @@ export function SaveButton({
   }
 
   return (
-    <button
-      type="button"
-      onClick={toggle}
-      disabled={pending}
-      className="inline-flex items-center gap-gutter-xs rounded-full bg-surface-container px-gutter-md py-gutter-xs font-label text-label-lg text-on-surface hover:bg-surface-container-high disabled:opacity-60"
-    >
-      <Icon name="bookmark" filled={saved} className={`text-title-md ${saved ? "text-primary" : ""}`} />
+    <PillButton icon="bookmark" filled={saved} onClick={toggle} disabled={pending}>
       <span aria-live="polite">{failed ? "Try again" : saved ? "Saved" : "Save"}</span>
-    </button>
+    </PillButton>
   );
 }

@@ -1,14 +1,11 @@
 import { notFound } from "next/navigation";
 import { BunnyPlayer } from "@/components/course/BunnyPlayer";
-import { LessonRow, type LessonRowState } from "@/components/course/LessonRow";
+import { LessonInfo } from "@/components/course/LessonInfo";
+import { LessonList, type LessonListItem } from "@/components/course/LessonList";
 import { ResourceRow } from "@/components/course/ResourceRow";
-import { SaveButton } from "@/components/course/SaveButton";
-import { ShareButton } from "@/components/course/ShareButton";
-import { UnlockModalProvider } from "@/components/course/UnlockModal";
-import { WatchTabs } from "@/components/course/WatchTabs";
+import { UnlockProvider } from "@/components/course/UnlockModal";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { canWatchLesson, getViewer } from "@/lib/access";
 import { signEmbedUrl } from "@/lib/bunny";
@@ -19,11 +16,11 @@ import {
   getPublishedCourse,
   type LessonItem,
 } from "@/lib/catalog";
-import { formatBytes, lessonCountLabel } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import { isSaved } from "@/lib/library";
 import { formatInr } from "@/lib/money";
 import { getPaymentSettings } from "@/lib/payments";
-import { courseProgress } from "@/lib/progress";
+import { lessonPercent } from "@/lib/progress";
 
 const RESOURCE_TYPE_LABEL: Record<string, string> = {
   pdf: "PDF",
@@ -57,26 +54,32 @@ export default async function WatchLessonPage({
     getPaymentSettings(),
   ]);
 
-  const completedIds = progress.filter((p) => p.completed).map((p) => p.lessonId);
-  const summary = courseProgress(
-    course.lessons.map((l) => l.id),
-    completedIds,
-  );
-  const lastPosition = progress.find((p) => p.lessonId === lesson.id)?.lastPosition ?? 0;
+  const progressOf = new Map(progress.map((p) => [p.lessonId, p]));
+  const lastPosition = progressOf.get(lesson.id)?.lastPosition ?? 0;
   const resumeAt = lastPosition >= lesson.durationSeconds - 5 ? 0 : lastPosition;
   const lessonName = `${lesson.number}. ${lesson.title}`;
 
-  const rowState = (l: LessonItem): LessonRowState => {
-    if (l.id === lesson.id) return "current";
-    if (completedIds.includes(l.id)) return "completed";
-    if (viewer.hasAccess) return "open";
-    return l.isFreePreview ? "free" : "locked";
+  const unlockLabel = `Unlock all for ${formatInr(feePaise)}`;
+
+  const listItem = (l: LessonItem): LessonListItem => {
+    const seen = progressOf.get(l.id);
+    const locked = !viewer.hasAccess && !l.isFreePreview;
+    return {
+      id: l.id,
+      number: l.number,
+      title: l.title,
+      durationSeconds: l.durationSeconds,
+      thumbnailPath: l.thumbnailPath ?? course.thumbnailPath,
+      state: locked ? "locked" : l.id === lesson.id ? "current" : seen?.completed ? "watched" : "open",
+      percent: seen ? (lessonPercent(seen.watchedUntil, l.durationSeconds, seen.completed) ?? 0) : 0,
+    };
   };
 
   return (
-    <UnlockModalProvider initialItem={canWatch ? null : lessonName} feePaise={feePaise}>
-      <main className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md md:px-gutter-lg lg:grid-cols-12">
-        <section className="flex min-w-0 flex-col gap-gutter-md lg:col-span-8">
+    <UnlockProvider feePaise={feePaise}>
+      {/* Phones: one column, with the video fixed under the top bar while the rest scrolls. */}
+      <main className="mx-auto w-full max-w-[1720px] pb-gutter-xl lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_1fr] lg:gap-x-gutter-lg lg:px-gutter-lg lg:pt-3">
+        <div className="relative z-[15] aspect-video bg-on-surface max-lg:portrait:sticky max-lg:portrait:top-12 lg:overflow-hidden lg:rounded-md md:max-lg:portrait:top-14">
           {embedUrl ? (
             <BunnyPlayer
               key={lesson.id}
@@ -87,91 +90,36 @@ export default async function WatchLessonPage({
               resumeAt={resumeAt}
             />
           ) : (
-            <Thumbnail path={course.thumbnailPath} alt="" className="rounded-md bg-on-surface">
+            <Thumbnail path={course.thumbnailPath} alt="" className="h-full">
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-gutter-sm bg-on-surface/70 p-gutter-md text-center text-surface">
-                <Icon name="lock" className="text-display-lg" />
+                <Icon name="lock" />
                 <p className="font-title text-title-md">This lesson is part of the All-Access Pass</p>
-                <ButtonLink href="/checkout">Unlock All ({formatInr(feePaise)})</ButtonLink>
+                <ButtonLink href="/checkout">{unlockLabel}</ButtonLink>
               </div>
             </Thumbnail>
           )}
+        </div>
 
-          <div className="flex flex-col gap-gutter-sm">
-            <h1 className="font-headline text-headline-md text-on-surface">{lessonName}</h1>
-            <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-              <TapLink
-                href={`/courses/${course.slug}`}
-                className="flex min-w-0 items-center gap-gutter-sm"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary">
-                  <Icon name="eco" className="text-title-md" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate font-title text-title-md text-on-surface">
-                    {course.title}
-                  </span>
-                  <span className="block font-body text-body-sm tabular-nums text-on-surface-variant">
-                    {lessonCountLabel(course.lessonCount)}
-                  </span>
-                </span>
-              </TapLink>
-              <div className="flex items-center gap-gutter-sm">
-                <SaveButton lessonId={lesson.id} initialSaved={saved} />
-                <ShareButton />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-gutter-xs rounded-md bg-surface-container-low p-gutter-md">
-            <p className="font-title text-title-sm tabular-nums text-on-surface">
-              Lesson {lesson.number} of {course.lessonCount}
-            </p>
-            {lesson.description && (
-              <p className="max-w-prose text-pretty font-body text-body-md text-on-surface">
-                {lesson.description}
-              </p>
-            )}
-          </div>
-        </section>
-
-        <aside aria-label="Course" className="flex min-w-0 flex-col gap-gutter-sm lg:col-span-4">
-          <div>
-            <h2 className="font-title text-title-md text-on-surface">Course Playlist</h2>
-            <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-              {course.title} • {summary.completed} of {summary.total} complete
-            </p>
-          </div>
-          <WatchTabs
-            resourceCount={resources.length}
-            playlist={
-              <ol aria-label="Lessons" className="divide-y divide-outline-variant">
-                {course.lessons.map((l) => (
-                  <LessonRow
-                    key={l.id}
-                    href={`/courses/${course.slug}/lessons/${l.id}`}
-                    number={l.number}
-                    title={l.title}
-                    durationSeconds={l.durationSeconds}
-                    thumbnailPath={l.thumbnailPath}
-                    state={rowState(l)}
-                  />
-                ))}
-              </ol>
-            }
+        <div className="flex min-w-0 flex-col">
+          <LessonInfo
+            key={lesson.id}
+            lesson={lesson}
+            course={course}
+            saved={saved}
             resources={
               resources.length === 0 ? (
-                <p className="p-gutter-md font-body text-body-md text-on-surface-variant">
+                <p className="px-gutter-md py-gutter-sm font-body text-body-md text-on-surface-variant">
                   No resources for this course yet.
                 </p>
               ) : (
-                <ul aria-label="Resources" className="divide-y divide-outline-variant">
+                <ul aria-label="Resources">
                   {resources.map((r) => (
                     <ResourceRow
                       key={r.id}
                       id={r.id}
                       title={r.title}
                       type={r.type}
-                      meta={`${RESOURCE_TYPE_LABEL[r.type] ?? r.type} • ${formatBytes(r.sizeBytes)}`}
+                      meta={`${RESOURCE_TYPE_LABEL[r.type] ?? r.type} · ${formatBytes(r.sizeBytes)}`}
                       hasAccess={viewer.hasAccess}
                       allowDownload={r.allowDownload}
                     />
@@ -180,8 +128,17 @@ export default async function WatchLessonPage({
               )
             }
           />
+          {embedUrl && !viewer.hasAccess && (
+            <ButtonLink href="/checkout" className="mx-3 mt-gutter-md lg:mx-0 lg:self-start">
+              {unlockLabel}
+            </ButtonLink>
+          )}
+        </div>
+
+        <aside className="mt-gutter-md min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0">
+          <LessonList courseSlug={course.slug} lessons={course.lessons.map(listItem)} />
         </aside>
       </main>
-    </UnlockModalProvider>
+    </UnlockProvider>
   );
 }

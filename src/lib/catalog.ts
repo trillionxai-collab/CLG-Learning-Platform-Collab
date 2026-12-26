@@ -148,7 +148,12 @@ export async function getLessonVideoId(lessonId: string): Promise<string> {
   return data.bunny_video_id;
 }
 
-export type LessonProgressItem = { lessonId: string; lastPosition: number; completed: boolean };
+export type LessonProgressItem = {
+  lessonId: string;
+  watchedUntil: number;
+  lastPosition: number;
+  completed: boolean;
+};
 
 /** The learner's own progress rows for these lessons. */
 export async function getLessonProgress(
@@ -159,12 +164,13 @@ export async function getLessonProgress(
   const supabase = await createServerClient();
   const { data, error } = await supabase
     .from("lesson_progress")
-    .select("lesson_id, last_position, completed_at")
+    .select("lesson_id, watched_until, last_position, completed_at")
     .eq("user_id", userId)
     .in("lesson_id", lessonIds);
   if (error) throw new Error(`Could not load progress: ${error.message}`);
   return data.map((p) => ({
     lessonId: p.lesson_id,
+    watchedUntil: p.watched_until,
     lastPosition: p.last_position,
     completed: p.completed_at !== null,
   }));

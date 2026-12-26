@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { getResourceUrl } from "@/app/(learner)/actions";
-import { useUnlockModal } from "@/components/course/UnlockModal";
+import { useUnlock } from "@/components/course/UnlockModal";
 import { Icon } from "@/components/ui/Icon";
 
 const TYPE_ICON: Record<string, string> = {
@@ -13,10 +13,10 @@ const TYPE_ICON: Record<string, string> = {
 };
 
 /**
- * A resource in the sidebar. With access, the button asks the server for a
- * 5-minute signed URL: "Download" (offline download allowed) saves the file,
- * "Open" shows it in a new tab. Without access, "Unlock" shows the unlock
- * modal. The file path never reaches the client.
+ * One file in the Resources panel; the whole row is the button. With access it
+ * asks the server for a 5-minute signed URL, which saves the file (offline
+ * download allowed) or shows it in a new tab. Without access it opens the
+ * unlock pop-up. The file path never reaches the client.
  */
 export function ResourceRow({
   id,
@@ -34,7 +34,7 @@ export function ResourceRow({
   /** Label only: the server decides whether the URL downloads. */
   allowDownload?: boolean;
 }) {
-  const unlock = useUnlockModal();
+  const unlock = useUnlock();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,41 +59,27 @@ export function ResourceRow({
     }
   }
 
+  const action = !hasAccess ? "Unlock" : allowDownload ? "Download" : "Open";
   return (
-    <li className="flex flex-col gap-gutter-xs p-gutter-md">
-      <div className="flex items-center justify-between gap-gutter-sm">
-        <div className="flex min-w-0 flex-1 items-center gap-gutter-sm">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary-container text-on-primary-container">
-            <Icon name={TYPE_ICON[type] ?? "description"} className="text-title-md" />
-          </div>
-          <div className="min-w-0">
-            <p className="font-title text-title-sm text-on-surface">{title}</p>
-            <p className="font-body text-body-sm tabular-nums text-on-surface-variant">{meta}</p>
-          </div>
-        </div>
-        {hasAccess ? (
-          <button
-            type="button"
-            onClick={open}
-            disabled={opening}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-gutter-md py-gutter-xs font-label text-label-md text-on-primary hover:bg-on-primary-container disabled:opacity-60"
-          >
-            <Icon name={allowDownload ? "download" : "open_in_new"} className="text-label-md" />
-            {allowDownload ? "Download" : "Open"}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => unlock.open(title)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-container px-gutter-sm py-gutter-xs font-label text-label-md text-on-surface hover:bg-surface-container-high"
-          >
-            <Icon name="lock" className="text-label-md" />
-            Unlock
-          </button>
-        )}
-      </div>
+    <li>
+      <button
+        type="button"
+        aria-label={`${action} ${title}`}
+        disabled={opening}
+        onClick={hasAccess ? open : () => unlock.open(title)}
+        className="tap flex w-full items-center gap-3.5 px-gutter-md py-2.5 text-left text-on-surface hover:bg-surface-container disabled:opacity-60 lg:hover:bg-surface-container-high"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-primary-container text-primary">
+          <Icon name={TYPE_ICON[type] ?? "description"} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-title text-title-sm">{title}</span>
+          <span className="block font-body text-body-sm tabular-nums text-on-surface-variant">{meta}</span>
+        </span>
+        <Icon name={!hasAccess ? "lock" : allowDownload ? "download" : "open_in_new"} />
+      </button>
       {error && (
-        <p role="alert" className="font-body text-body-sm text-error">
+        <p role="alert" className="px-gutter-md pb-gutter-sm font-body text-body-sm text-error">
           {error}
         </p>
       )}

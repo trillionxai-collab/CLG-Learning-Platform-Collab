@@ -79,23 +79,30 @@ export function RowsSkeleton({ page }: { page: string }) {
   );
 }
 
-/** A lesson: the video, its title, and the list of lessons beside or under it. */
+/** A lesson: the video, its title and buttons, and the list of lessons beside or under it. */
 export function WatchSkeleton() {
   return (
     <Frame
       page="lesson"
-      className="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md md:px-gutter-lg lg:grid-cols-12"
+      className="mx-auto w-full max-w-[1720px] lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-x-gutter-lg lg:px-gutter-lg lg:pt-3"
     >
-      <div className="flex flex-col gap-gutter-md lg:col-span-8">
-        <Bone className="aspect-video !rounded-md" />
-        <Bone className="h-7 w-2/3" />
-        <Bone className="h-10 w-1/2" />
+      <div>
+        <Bone className="aspect-video !rounded-none lg:!rounded-md" />
+        <div className="flex flex-col gap-3 px-3 pt-3 lg:px-0">
+          <Bone className="h-6 w-2/3" />
+          <Bone className="h-3 w-1/3" />
+          <div className="flex gap-gutter-sm">
+            <Bone className="h-9 w-20 !rounded-full" />
+            <Bone className="h-9 w-22 !rounded-full" />
+            <Bone className="h-9 w-30 !rounded-full" />
+          </div>
+        </div>
       </div>
-      <div className="flex flex-col gap-gutter-md lg:col-span-4">
-        <Bone className="h-6 w-1/2" />
+      <div className="mt-gutter-md lg:mt-0">
+        <Bone className="mx-3 mb-gutter-sm h-6 w-24 lg:mx-gutter-sm" />
         {times(5, (i) => (
-          <div key={i} className="flex items-center gap-gutter-sm">
-            <Bone className="aspect-video w-28 shrink-0" />
+          <div key={i} className="flex gap-3 px-3 py-gutter-sm md:px-gutter-sm md:py-1.5">
+            <Bone className="aspect-video w-40 shrink-0" />
             <Lines />
           </div>
         ))}

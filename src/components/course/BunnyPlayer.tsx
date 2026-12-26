@@ -138,16 +138,14 @@ export function BunnyPlayer({
 
   return (
     <>
-      <div className="relative aspect-video overflow-hidden rounded-md bg-on-surface">
-        <iframe
-          ref={iframeRef}
-          src={embedUrl}
-          title={title}
-          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-          allowFullScreen
-          className="absolute inset-0 h-full w-full border-0"
-        />
-      </div>
+      <iframe
+        ref={iframeRef}
+        src={embedUrl}
+        title={title}
+        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+        allowFullScreen
+        className="absolute inset-0 h-full w-full border-0"
+      />
       {notice && (
         <p
           role="status"

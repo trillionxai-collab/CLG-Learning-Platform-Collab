@@ -13,6 +13,7 @@ export function Modal({
   title,
   onClose,
   wide = false,
+  sheet = false,
   children,
 }: {
   open: boolean;
@@ -20,6 +21,8 @@ export function Modal({
   onClose: () => void;
   /** A wider dialog, for a video player. */
   wide?: boolean;
+  /** On phones it slides up from the bottom, as wide as the screen. */
+  sheet?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -54,7 +57,11 @@ export function Modal({
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className={`m-auto w-full ${wide ? "max-w-4xl" : "max-w-md"} rounded-md border border-outline-variant bg-surface p-0 text-on-surface shadow-lg backdrop:bg-on-surface/50`}
+      className={`m-auto w-full ${wide ? "max-w-4xl" : "max-w-md"} rounded-md border border-outline-variant bg-surface p-0 text-on-surface shadow-lg backdrop:bg-on-surface/50 ${
+        sheet
+          ? "open:sheet-in max-md:mb-0 max-md:max-w-none max-md:rounded-b-none max-md:rounded-t-lg max-md:border-0 max-md:pb-[env(safe-area-inset-bottom)]"
+          : ""
+      }`}
     >
       {open && (
         <div className="flex flex-col gap-gutter-md p-gutter-lg">

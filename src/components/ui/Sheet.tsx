@@ -45,7 +45,7 @@ export function Sheet({
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
-      className="sheet-in flex flex-col max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[calc(3rem+56.25vw)] max-lg:z-20 max-lg:rounded-t-lg max-lg:bg-surface max-lg:shadow-[0_-1px_0_var(--color-outline-variant)] max-lg:landscape:top-12 lg:rounded-md lg:bg-surface-container"
+      className="sheet-in flex flex-col max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[calc(3rem+56.25vw)] md:max-lg:top-[calc(3.5rem+56.25vw)] max-lg:z-20 max-lg:rounded-t-lg max-lg:bg-surface max-lg:shadow-[0_-1px_0_var(--color-outline-variant)] max-lg:landscape:top-12 lg:rounded-md lg:bg-surface-container"
     >
       <div className="flex shrink-0 items-center justify-between py-gutter-xs pl-gutter-md pr-gutter-sm">
         <h2 id={titleId} className="text-[18px] font-bold leading-6 text-on-surface">
