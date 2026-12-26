@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { ActionResult } from "@/app/(auth)/actions";
 import { getUserAccess, isOwnAvatarPath } from "@/lib/access";
+import { withCodeSignIn } from "@/lib/code-sign-in";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { checkPassword } from "@/lib/password-check";
 import {
@@ -336,12 +337,21 @@ export async function verifyEmailCode(input: { token: string }): Promise<ActionR
   if (profile.data.email_verified_at) return { ok: true };
 
   const supabase = await createServerClient();
-  const { data, error } = await supabase.auth.verifyOtp({ email: profile.data.email, token, type: "email" });
+  const { email } = profile.data;
+  let checked;
+  try {
+    // The email is not proven yet: this code is what proves it.
+    checked = await withCodeSignIn(userId, () => supabase.auth.verifyOtp({ email, token, type: "email" }));
+  } catch (e) {
+    console.error(e);
+    return fail(MSG.generic);
+  }
+  const { data, error } = checked;
   if (error || !data.user) {
     if (error?.code?.startsWith("over_") || error?.status === 429) return fail(MSG.rateLimited);
     return fail(MSG.badCode);
   }
-  if (data.user.id !== userId || data.user.email?.toLowerCase() !== profile.data.email.toLowerCase()) {
+  if (data.user.id !== userId || data.user.email?.toLowerCase() !== email.toLowerCase()) {
     return fail(MSG.badCode);
   }
 
@@ -349,7 +359,7 @@ export async function verifyEmailCode(input: { token: string }): Promise<ActionR
     .from("profiles")
     .update({ email_verified_at: new Date().toISOString() })
     .eq("id", userId)
-    .eq("email", profile.data.email);
+    .eq("email", email);
   if (saved.error) return fail(MSG.generic);
   refreshProfile();
   return { ok: true };

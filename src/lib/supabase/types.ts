@@ -270,6 +270,7 @@ export type Database = {
       profiles: {
         Row: {
           avatar_path: string | null
+          code_sign_in_until: string | null
           created_at: string
           email: string
           email_verified_at: string | null
@@ -282,6 +283,7 @@ export type Database = {
         }
         Insert: {
           avatar_path?: string | null
+          code_sign_in_until?: string | null
           created_at?: string
           email: string
           email_verified_at?: string | null
@@ -294,6 +296,7 @@ export type Database = {
         }
         Update: {
           avatar_path?: string | null
+          code_sign_in_until?: string | null
           created_at?: string
           email?: string
           email_verified_at?: string | null

@@ -86,6 +86,18 @@ const phoneCodes = {
 
 const turnstile = { verifyCaptcha: vi.fn(async (token: unknown) => token !== "bad") };
 
+// The window in which the sign-in hook lets a code open an unproven account.
+const codeSignIn = {
+  withCodeSignIn: vi.fn(async (_userId: string, run: () => Promise<unknown>) => {
+    const before = auth.verifyOtp.mock.calls.length;
+    const result = await run();
+    signedInInside = auth.verifyOtp.mock.calls.length > before;
+    return result;
+  }),
+};
+let signedInInside = false;
+
+vi.mock("@/lib/code-sign-in", () => codeSignIn);
 vi.mock("@/lib/turnstile", () => turnstile);
 vi.mock("@/lib/phone-codes", () => phoneCodes);
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin }));
@@ -112,6 +124,7 @@ beforeEach(() => {
   updates.length = 0;
   eqs.length = 0;
   cookieJar.clear();
+  signedInInside = false;
 });
 
 describe("a failed profile lookup fails closed", () => {
@@ -258,6 +271,15 @@ describe("completeSignup", () => {
     expect(phoneCodes.clearPhoneCode).toHaveBeenCalledWith("+919812345678");
     expect(admin.auth.admin.generateLink).toHaveBeenCalledWith({ type: "magiclink", email: "asha@test.local" });
     expect(auth.verifyOtp).toHaveBeenCalledWith({ token_hash: "hashed-token", type: "magiclink" });
+    expect(codeSignIn.withCodeSignIn).toHaveBeenCalledWith("new-user", expect.any(Function));
+    expect(signedInInside).toBe(true);
+  });
+
+  it("asks the user to sign in when the sign-in can't be allowed", async () => {
+    lookups = [noProfile, noProfile];
+    codeSignIn.withCodeSignIn.mockRejectedValueOnce(new Error("down"));
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: SIGN_IN_AGAIN });
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
   });
 
   it.each([

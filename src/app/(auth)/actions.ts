@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { withCodeSignIn } from "@/lib/code-sign-in";
 import { normalizeIndianMobile } from "@/lib/phone";
 import {
   checkPasswordReset,
@@ -118,9 +119,10 @@ async function signupAvailability(
 /**
  * Signs the user in with a one-time token made for the account's email (no
  * email is sent). Used after the WhatsApp code proves the mobile, for reset
- * by mobile and for the end of sign-up.
+ * by mobile and for the end of sign-up. The email may not be proven yet, so
+ * the sign-in needs `withCodeSignIn`.
  */
-async function signInWithMagicLink(email: string): Promise<boolean> {
+async function signInWithMagicLink(userId: string, email: string): Promise<boolean> {
   const { data: link, error: linkError } = await createAdminClient().auth.admin.generateLink({
     type: "magiclink",
     email,
@@ -128,11 +130,16 @@ async function signInWithMagicLink(email: string): Promise<boolean> {
   if (linkError || !link.properties?.hashed_token) return false;
 
   const supabase = await createServerClient();
-  const { error } = await supabase.auth.verifyOtp({
-    token_hash: link.properties.hashed_token,
-    type: "magiclink",
-  });
-  return !error;
+  const tokenHash = link.properties.hashed_token;
+  try {
+    const { error } = await withCodeSignIn(userId, () =>
+      supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" }),
+    );
+    return !error;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
 }
 
 /**
@@ -269,7 +276,7 @@ export async function completeSignup(input: {
 
   await clearPhoneCode(phone).catch((e) => console.error(e));
 
-  if (!(await signInWithMagicLink(email))) return fail(MSG.signInAgain);
+  if (!(await signInWithMagicLink(userId, email))) return fail(MSG.signInAgain);
   redirect("/");
 }
 
@@ -426,7 +433,7 @@ export async function verifyResetOtp(input: {
     const checked = checkResult(await checkPhoneCode(phone, input.token.trim()));
     if (!checked.ok) return checked;
 
-    if (!(await signInWithMagicLink(profile.email))) return fail(MSG.generic);
+    if (!(await signInWithMagicLink(profile.id, profile.email))) return fail(MSG.generic);
     await allowNewPassword(profile.id);
     return { ok: true };
   } catch (e) {

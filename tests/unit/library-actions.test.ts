@@ -76,6 +76,15 @@ const cookieStore = {
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/phone-codes", () => phoneCodes);
+// Counts code checks made inside the window the sign-in hook allows.
+const withCodeSignIn = vi.fn(async (_userId: string, run: () => Promise<unknown>) => {
+  const before = auth.verifyOtp.mock.calls.length;
+  const result = await run();
+  checkedInside = auth.verifyOtp.mock.calls.length - before;
+  return result;
+});
+let checkedInside = 0;
+vi.mock("@/lib/code-sign-in", () => ({ withCodeSignIn }));
 vi.mock("@/lib/password-check", () => ({ checkPassword }));
 vi.mock("@/lib/turnstile", () => ({ verifyCaptcha }));
 vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
@@ -105,6 +114,8 @@ beforeEach(() => {
   checkPassword.mockReset().mockResolvedValue("ok");
   verifyCaptcha.mockReset().mockResolvedValue(true);
   cookieJar.clear();
+  withCodeSignIn.mockClear();
+  checkedInside = 0;
 });
 
 const updates = () => calls.filter((c) => c.op === "update");
@@ -310,6 +321,8 @@ describe("verifyEmailCode", () => {
     const { verifyEmailCode } = await import("@/app/(learner)/actions");
     expect(await verifyEmailCode({ token: "123456" })).toEqual({ ok: true });
     expect(auth.verifyOtp).toHaveBeenCalledWith({ email: "me@test.local", token: "123456", type: "email" });
+    expect(withCodeSignIn).toHaveBeenCalledWith(USER, expect.any(Function));
+    expect(checkedInside).toBe(1);
     const write = updates()[0];
     expect(write.args[0]).toMatchObject({ email_verified_at: expect.any(String) });
     // The write is limited to the row whose email is still the one that was proved.
@@ -324,6 +337,17 @@ describe("verifyEmailCode", () => {
     results["profiles.maybeSingle"] = profile;
     auth.verifyOtp.mockResolvedValue({ data: { user: { id: "someone-else", email: "me@test.local" } }, error: null });
     expect((await verifyEmailCode({ token: "123456" })).ok).toBe(false);
+    expect(updates()).toHaveLength(0);
+  });
+
+  it("verifies nothing when the code check can't be allowed", async () => {
+    results["profiles.maybeSingle"] = profile;
+    withCodeSignIn.mockRejectedValueOnce(new Error("down"));
+    const { verifyEmailCode } = await import("@/app/(learner)/actions");
+    expect(await verifyEmailCode({ token: "123456" })).toEqual({
+      ok: false,
+      error: "Something went wrong. Please try again.",
+    });
     expect(updates()).toHaveLength(0);
   });
 
