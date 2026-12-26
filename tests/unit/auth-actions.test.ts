@@ -261,35 +261,21 @@ describe("completeSignup", () => {
   });
 
   it.each([
-    ["a free mobile and email", [noProfile, noProfile]],
-    ["a taken mobile", [completedProfile]],
-    ["a taken email", [noProfile, completedProfile]],
-  ])("with no code sent to the mobile, says nothing about %s", async (_name, rows) => {
-    lookups = [...rows];
-    phoneCodes.hasPhoneCode.mockResolvedValueOnce(false);
-    expect(await actions.completeSignup(input)).toEqual({
-      ok: false,
-      error: "Your sign-up session has expired. Please sign up again.",
-    });
-    expect(phoneCodes.hasPhoneCode).toHaveBeenCalledWith("+919812345678");
+    ["wrong", WRONG_CODE],
+    ["expired", WRONG_CODE],
+    ["locked", "Too many wrong codes. Please try again tomorrow."],
+  ])("with a %s code, does not even look up whether the mobile or email is taken", async (code, error) => {
+    lookups = [completedProfile];
+    phoneCodes.checkPhoneCode.mockResolvedValueOnce(code);
+    expect(await actions.completeSignup(input)).toEqual({ ok: false, error });
     expect(admin.from).not.toHaveBeenCalled();
-    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
   });
 
-  it("creates nobody when the sent code can't be looked up", async () => {
-    lookups = [noProfile, noProfile];
-    phoneCodes.hasPhoneCode.mockRejectedValueOnce(new Error("down"));
-    expect(await actions.completeSignup(input)).toEqual({ ok: false, error: GENERIC });
-    expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
-  });
-
-  it("checks the mobile and email are free before it uses the code", async () => {
+  it("with the right code, refuses a mobile or email taken since the code was sent", async () => {
     lookups = [completedProfile];
     expect(await actions.completeSignup(input)).toEqual({ ok: false, error: MOBILE_TAKEN });
-    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
     lookups = [noProfile, completedProfile];
     expect(await actions.completeSignup(input)).toEqual({ ok: false, error: EMAIL_TAKEN });
-    expect(phoneCodes.checkPhoneCode).not.toHaveBeenCalled();
     expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
   });
 
