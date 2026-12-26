@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { recordProgress } from "@/app/(learner)/actions";
-import { Icon } from "@/components/ui/Icon";
+import type { RecordProgressResult } from "@/lib/progress-store";
 
 const PLAYERJS_SRC = "https://assets.mediadelivery.net/playerjs/playerjs-latest.min.js";
 const REPORT_EVERY_MS = 15_000;
+/** How long the end of a video waits for its last save. */
+const LAST_SAVE_MS = 5_000;
 
 /** The slice of Player.js this component uses. */
 type PlayerJsPlayer = {
@@ -41,7 +43,8 @@ function loadPlayerJs(): Promise<void> {
  * Progress is reported through the `recordProgress` server action on play,
  * every 15 s while playing, and on pause, seek and end. The server decides
  * what counts; this component only says where the player is. On end it
- * reports the full duration. Reports are sent one at a time, in order, and a
+ * reports the full duration, then calls `onEnded` with the answer, or with
+ * null when that save failed or took too long. Reports are sent one at a time, in order, and a
  * failed report never interrupts playback. Leaving while the video plays (to
  * another page or app, or closing the tab) sends one last report as a beacon,
  * which the browser delivers even after the page is gone.
@@ -52,15 +55,20 @@ export function BunnyPlayer({
   title,
   durationSeconds,
   resumeAt,
+  onPlay,
+  onEnded,
 }: {
   embedUrl: string;
   lessonId: string;
   title: string;
   durationSeconds: number;
   resumeAt: number;
+  onPlay: () => void;
+  onEnded: (result: RecordProgressResult | null) => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const played = useEffectEvent(onPlay);
+  const finished = useEffectEvent(onEnded);
 
   useEffect(() => {
     const iframe = iframeRef.current;
@@ -69,20 +77,20 @@ export function BunnyPlayer({
     let timer: ReturnType<typeof setInterval> | undefined;
     let currentTime = resumeAt; // latest `timeupdate`
     let playing = false;
-    let queue: Promise<unknown> = Promise.resolve();
+    let queue: Promise<RecordProgressResult | null> = Promise.resolve(null);
+    // The report that finishes the course carries the certificate, and it can
+    // be the one just before the end.
+    let certificate: string | undefined;
 
     function send(position: number) {
       queue = queue
         .then(() => recordProgress({ lessonId, positionSeconds: Math.floor(position) }))
         .then((result) => {
-          if (!active) return;
-          if (result.certificateCredentialId) {
-            setNotice("Course complete. Your certificate is ready.");
-          } else if (result.completed) {
-            setNotice("Lesson complete.");
-          }
+          certificate ??= result.certificateCredentialId;
+          return { ...result, certificateCredentialId: certificate };
         })
-        .catch(() => {});
+        .catch(() => null);
+      return queue;
     }
 
     function sendLast() {
@@ -108,6 +116,7 @@ export function BunnyPlayer({
           });
           player.on("play", () => {
             playing = true;
+            played();
             send(currentTime);
             clearInterval(timer);
             timer = setInterval(() => send(currentTime), REPORT_EVERY_MS);
@@ -121,7 +130,10 @@ export function BunnyPlayer({
           player.on("ended", () => {
             playing = false;
             clearInterval(timer);
-            send(durationSeconds);
+            const tooLong = new Promise<null>((resolve) => setTimeout(() => resolve(null), LAST_SAVE_MS));
+            void Promise.race([send(durationSeconds), tooLong]).then((result) => {
+              if (active && !playing) finished(result);
+            });
           });
         });
       })
@@ -137,24 +149,13 @@ export function BunnyPlayer({
   }, [lessonId, durationSeconds, resumeAt]);
 
   return (
-    <>
-      <iframe
-        ref={iframeRef}
-        src={embedUrl}
-        title={title}
-        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-        allowFullScreen
-        className="absolute inset-0 h-full w-full border-0"
-      />
-      {notice && (
-        <p
-          role="status"
-          className="flex items-center gap-gutter-xs rounded-md bg-success-container px-gutter-md py-gutter-sm font-label text-label-lg text-on-success-container"
-        >
-          <Icon name="workspace_premium" className="text-title-md" />
-          {notice}
-        </p>
-      )}
-    </>
+    <iframe
+      ref={iframeRef}
+      src={embedUrl}
+      title={title}
+      allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+      allowFullScreen
+      className="absolute inset-0 h-full w-full border-0"
+    />
   );
 }

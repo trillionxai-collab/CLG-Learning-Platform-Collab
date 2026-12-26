@@ -18,7 +18,7 @@ export async function fakePlayer(page: Page) {
           Player: function () {
             const handlers = (window.fakePlayerHandlers = {});
             this.on = (event, callback) => { (handlers[event] ??= []).push(callback); };
-            this.setCurrentTime = () => {};
+            this.setCurrentTime = (seconds) => { window.fakePlayerPosition = seconds; };
             this.getCurrentTime = (callback) => callback(0);
           },
         };
@@ -26,6 +26,8 @@ export async function fakePlayer(page: Page) {
     }),
   );
   return {
+    /** Where the page asked the video to start, in seconds. */
+    position: () => page.evaluate(() => (window as never as { fakePlayerPosition?: number }).fakePlayerPosition ?? 0),
     async emit(event: string, data?: object) {
       const handlersOf = "fakePlayerHandlers";
       await page.waitForFunction((key) => (window as never as Record<string, Handlers>)[key]?.ready, handlersOf);

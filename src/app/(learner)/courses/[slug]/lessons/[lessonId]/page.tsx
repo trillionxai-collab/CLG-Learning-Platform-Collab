@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
-import { BunnyPlayer } from "@/components/course/BunnyPlayer";
+import { AutoplaySwitch } from "@/components/course/AutoplaySwitch";
 import { LessonInfo } from "@/components/course/LessonInfo";
 import { LessonList, type LessonListItem } from "@/components/course/LessonList";
+import { LessonPlayer } from "@/components/course/LessonPlayer";
 import { ResourceRow } from "@/components/course/ResourceRow";
 import { UnlockProvider } from "@/components/course/UnlockModal";
 import { ButtonLink } from "@/components/ui/Button";
@@ -17,10 +18,11 @@ import {
   type LessonItem,
 } from "@/lib/catalog";
 import { formatBytes } from "@/lib/format";
-import { isSaved } from "@/lib/library";
+import { getCourseCertificateId, isSaved } from "@/lib/library";
 import { formatInr } from "@/lib/money";
 import { getPaymentSettings } from "@/lib/payments";
 import { lessonPercent } from "@/lib/progress";
+import { resumePoint, type EndLesson } from "@/lib/watch-end";
 
 const RESOURCE_TYPE_LABEL: Record<string, string> = {
   pdf: "PDF",
@@ -31,8 +33,11 @@ const RESOURCE_TYPE_LABEL: Record<string, string> = {
 
 export default async function WatchLessonPage({
   params,
+  searchParams,
 }: PageProps<"/courses/[slug]/lessons/[lessonId]">) {
   const { slug, lessonId } = await params;
+  // From "lessons left to get your certificate": open at the part not watched.
+  const missingPart = (await searchParams).part === "missing";
   const [viewer, course] = await Promise.all([getViewer(), getPublishedCourse(slug)]);
   if (!course) notFound();
   const lesson = course.lessons.find((l) => l.id === lessonId);
@@ -41,7 +46,7 @@ export default async function WatchLessonPage({
   // The playlist only holds published lessons of a published course.
   const canWatch = canWatchLesson(viewer, { status: "published", is_free_preview: lesson.isFreePreview });
 
-  const [progress, resources, embedUrl, saved, { feePaise }] = await Promise.all([
+  const [progress, resources, embedUrl, saved, credentialId, { feePaise }] = await Promise.all([
     getLessonProgress(
       viewer.userId,
       course.lessons.map((l) => l.id),
@@ -49,28 +54,36 @@ export default async function WatchLessonPage({
     getCourseResources(course.id),
     // Locked lessons never reach the signing code, so no embed URL (and no
     // video id) exists anywhere in the response.
-    canWatch ? getLessonVideoId(lesson.id).then((videoId) => signEmbedUrl(videoId)) : null,
+    canWatch ? getLessonVideoId(lesson.id).then((videoId) => signEmbedUrl(videoId, 3600, { autoplay: true })) : null,
     isSaved(viewer.userId, { lessonId: lesson.id }),
+    getCourseCertificateId(viewer.userId, course.id),
     getPaymentSettings(),
   ]);
 
   const progressOf = new Map(progress.map((p) => [p.lessonId, p]));
-  const lastPosition = progressOf.get(lesson.id)?.lastPosition ?? 0;
-  const resumeAt = lastPosition >= lesson.durationSeconds - 5 ? 0 : lastPosition;
-  const lessonName = `${lesson.number}. ${lesson.title}`;
-
+  const seen = progressOf.get(lesson.id);
+  const resumeAt =
+    missingPart && seen && !seen.completed ? seen.watchedUntil : resumePoint(seen, lesson.durationSeconds);
   const unlockLabel = `Unlock all for ${formatInr(feePaise)}`;
 
+  const isLocked = (l: LessonItem) => !viewer.hasAccess && !l.isFreePreview;
+
+  const endLesson = (l: LessonItem): EndLesson => ({
+    id: l.id,
+    number: l.number,
+    title: l.title,
+    locked: isLocked(l),
+    done: progressOf.get(l.id)?.completed ?? false,
+  });
   const listItem = (l: LessonItem): LessonListItem => {
     const seen = progressOf.get(l.id);
-    const locked = !viewer.hasAccess && !l.isFreePreview;
     return {
       id: l.id,
       number: l.number,
       title: l.title,
       durationSeconds: l.durationSeconds,
       thumbnailPath: l.thumbnailPath ?? course.thumbnailPath,
-      state: locked ? "locked" : l.id === lesson.id ? "current" : seen?.completed ? "watched" : "open",
+      state: isLocked(l) ? "locked" : l.id === lesson.id ? "current" : seen?.completed ? "watched" : "open",
       percent: seen ? (lessonPercent(seen.watchedUntil, l.durationSeconds, seen.completed) ?? 0) : 0,
     };
   };
@@ -81,13 +94,16 @@ export default async function WatchLessonPage({
       <main className="mx-auto w-full max-w-[1720px] pb-gutter-xl lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_1fr] lg:gap-x-gutter-lg lg:px-gutter-lg lg:pt-3">
         <div className="relative z-[15] aspect-video bg-on-surface max-lg:portrait:sticky max-lg:portrait:top-12 lg:overflow-hidden lg:rounded-md md:max-lg:portrait:top-14">
           {embedUrl ? (
-            <BunnyPlayer
-              key={lesson.id}
+            <LessonPlayer
+              key={`${lesson.id}-${missingPart}`}
               embedUrl={embedUrl}
-              lessonId={lesson.id}
-              title={lessonName}
-              durationSeconds={lesson.durationSeconds}
               resumeAt={resumeAt}
+              lesson={endLesson(lesson)}
+              durationSeconds={lesson.durationSeconds}
+              lessons={course.lessons.map(endLesson)}
+              courseSlug={course.slug}
+              courseTitle={course.title}
+              credentialId={credentialId}
             />
           ) : (
             <Thumbnail path={course.thumbnailPath} alt="" className="h-full">
@@ -136,7 +152,7 @@ export default async function WatchLessonPage({
         </div>
 
         <aside className="mt-gutter-md min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0">
-          <LessonList courseSlug={course.slug} lessons={course.lessons.map(listItem)} />
+          <LessonList courseSlug={course.slug} lessons={course.lessons.map(listItem)} headerEnd={<AutoplaySwitch />} />
         </aside>
       </main>
     </UnlockProvider>

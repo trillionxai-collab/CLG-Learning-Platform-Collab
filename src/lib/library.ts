@@ -238,6 +238,19 @@ export async function getProfileData(userId: string): Promise<ProfileData> {
   };
 }
 
+/** The number of the learner's certificate for a course, or null when there is none yet. */
+export async function getCourseCertificateId(userId: string, courseId: string): Promise<string | null> {
+  const supabase = await createServerClient();
+  const { data, error } = await supabase
+    .from("certificates")
+    .select("credential_id")
+    .eq("user_id", userId)
+    .eq("course_id", courseId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load certificate: ${error.message}`);
+  return data?.credential_id ?? null;
+}
+
 export type CertificateDetails = {
   credentialId: string;
   name: string;

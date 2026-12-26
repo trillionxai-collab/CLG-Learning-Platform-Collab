@@ -30,6 +30,12 @@ describe("signEmbedUrl", () => {
     expect(Number(expires)).toBe(Math.floor(NOW_MS / 1000) + 60);
   });
 
+  it("asks the player to start by itself only when told to", async () => {
+    const { signEmbedUrl } = await import("@/lib/bunny");
+    expect(signEmbedUrl("vid-1", 60, { autoplay: true })).toBe(`${signEmbedUrl("vid-1", 60)}&autoplay=true`);
+    expect(signEmbedUrl("vid-1", 60)).not.toContain("autoplay");
+  });
+
   it("signs the video id it is given", async () => {
     const { signEmbedUrl } = await import("@/lib/bunny");
     const a = new URL(signEmbedUrl("vid-a")).searchParams.get("token");

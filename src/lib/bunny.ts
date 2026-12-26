@@ -8,13 +8,14 @@ import { env } from "@/lib/env";
  * `sha256_hex(BUNNY_TOKEN_KEY + videoId + expires)`; Bunny rejects the embed
  * once `expires` (unix seconds) has passed. Server-only: the key never
  * leaves the server, and for locked lessons this must not be called at all.
+ * `autoplay` asks the player to start by itself, where the browser allows it.
  */
-export function signEmbedUrl(videoId: string, ttlSeconds = 3600): string {
+export function signEmbedUrl(videoId: string, ttlSeconds = 3600, options: { autoplay?: boolean } = {}): string {
   const expires = Math.floor(Date.now() / 1000) + ttlSeconds;
   const token = createHash("sha256")
     .update(`${env.BUNNY_TOKEN_KEY}${videoId}${expires}`)
     .digest("hex");
-  return `https://player.mediadelivery.net/embed/${env.BUNNY_LIBRARY_ID}/${videoId}?token=${token}&expires=${expires}`;
+  return `https://player.mediadelivery.net/embed/${env.BUNNY_LIBRARY_ID}/${videoId}?token=${token}&expires=${expires}${options.autoplay ? "&autoplay=true" : ""}`;
 }
 
 const DEFAULT_API_BASE = "https://video.bunnycdn.com";
