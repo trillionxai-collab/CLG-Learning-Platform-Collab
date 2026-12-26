@@ -247,6 +247,45 @@ test("the detail page shows the account, course progress, certificate and receip
   await expect(page.getByRole("link", { name: "Users", exact: true }).first()).toBeVisible();
 });
 
+test("each video shows how much was watched and the time spent", async ({ page }) => {
+  const user = await learner(`Watching Learner ${stamp()}`);
+  const { data: lessons, error } = await db()
+    .from("lessons")
+    .select("id, title, duration_seconds")
+    .eq("course_id", VIJAYA_ID)
+    .eq("status", "published")
+    .order("position");
+  if (error) throw error;
+  const [first, second, third] = lessons;
+  const now = new Date().toISOString();
+  const insert = await db().from("lesson_progress").insert([
+    // Finished, and watched again: more time than the video is long.
+    { user_id: user.id, lesson_id: first.id, watched_until: first.duration_seconds, seconds_watched: 720, last_position: 0, completed_at: now },
+    { user_id: user.id, lesson_id: second.id, watched_until: Math.ceil(second.duration_seconds * 0.9), seconds_watched: 45, last_position: 0, completed_at: null },
+  ]);
+  if (insert.error) throw insert.error;
+
+  await signIn(page, ADMIN);
+  await page.goto(`/admin/users/${user.id}`);
+  const videos = page.getByRole("list", { name: "Videos in Vijaya Basics" }).getByRole("listitem");
+  await expect(videos).toHaveCount(4);
+  await expect(videos.nth(0)).toContainText(first.title);
+  await expect(videos.nth(0)).toContainText("100%");
+  await expect(videos.nth(0)).toContainText("12m spent • 5:12 video • just now");
+  await expect(videos.nth(0).getByLabel("Finished")).toBeVisible();
+  await expect(videos.nth(1)).toContainText("90%");
+  await expect(videos.nth(1)).toContainText("45 sec spent");
+  await expect(videos.nth(1).getByLabel("Finished")).toHaveCount(0);
+  await expect(videos.nth(2)).toContainText(third.title);
+  await expect(videos.nth(2)).toContainText("Not started");
+  await expect(videos.nth(2)).not.toContainText("%");
+
+  const course = page.getByRole("region", { name: "Course progress" });
+  await expect(course).toContainText("1 of 4 lessons completed • 12m spent");
+  await expect(course).toContainText("25%");
+  await expect(page.getByRole("region", { name: "Learning summary" }).getByRole("group", { name: "Watch Time" })).toContainText("12m");
+});
+
 test("a payment with no method or receipt never prints null", async ({ page }) => {
   const user = await learner(`Plain Payer ${stamp()}`);
   await addPurchase(user.id, { status: "paid" });

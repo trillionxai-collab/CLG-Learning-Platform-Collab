@@ -1,12 +1,13 @@
 import { notFound } from "next/navigation";
 import { AccessBadge } from "@/components/admin/AccessBadge";
 import { ClearPhoneButton } from "@/components/admin/ClearPhoneButton";
+import { LearnerLessons } from "@/components/admin/LearnerLessons";
 import { Badge } from "@/components/ui/Badge";
 import { Icon } from "@/components/ui/Icon";
 import { TapLink } from "@/components/ui/TapLink";
 import { requireAdmin } from "@/lib/admin-auth";
 import { displayName, getUserDetail, type UserPurchase } from "@/lib/admin-users";
-import { formatDate, formatPaymentMethod, timeAgo } from "@/lib/format";
+import { formatDate, formatPaymentMethod, formatWatchTime, timeAgo } from "@/lib/format";
 import { formatInr } from "@/lib/money";
 import { getPaymentSettings } from "@/lib/payments";
 import { formatIndianMobile } from "@/lib/phone";
@@ -108,9 +109,10 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
         {user.phone && <ClearPhoneButton userId={user.id} phoneLabel={formatIndianMobile(user.phone)} />}
       </section>
 
-      <section aria-label="Learning summary" className="grid grid-cols-1 gap-gutter-md sm:grid-cols-3">
+      <section aria-label="Learning summary" className="grid grid-cols-2 gap-gutter-md lg:grid-cols-4">
         <Stat label="Enrolled Courses" value={String(user.courses.length)} />
         <Stat label="Lessons Completed" value={`${user.lessonsCompleted} / ${user.lessonsTotal}`} />
+        <Stat label="Watch Time" value={formatWatchTime(user.secondsWatched)} />
         <Stat label="Certificates" value={String(user.certificates.length)} />
       </section>
 
@@ -128,7 +130,7 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
                   <div className="min-w-0">
                     <p className="truncate font-title text-title-sm text-on-surface">{course.title}</p>
                     <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
-                      {course.completed} of {course.total} lessons completed
+                      {course.completed} of {course.total} lessons completed • {formatWatchTime(course.secondsWatched)} spent
                     </p>
                   </div>
                   <span className="font-label text-label-lg tabular-nums text-on-surface">{course.percent}%</span>
@@ -136,6 +138,7 @@ export default async function AdminUserDetailPage({ params }: PageProps<"/admin/
                 <div className="h-1.5 overflow-hidden rounded-full bg-surface-container-high">
                   <div className="h-full rounded-full bg-primary" style={{ width: `${course.percent}%` }} />
                 </div>
+                <LearnerLessons course={course} />
               </li>
             ))}
           </ul>

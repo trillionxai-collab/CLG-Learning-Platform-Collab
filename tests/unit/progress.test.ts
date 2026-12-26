@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceProgress, courseProgress, isLessonComplete } from "@/lib/progress";
+import { advanceProgress, courseProgress, isLessonComplete, lessonPercent } from "@/lib/progress";
 
 const NOW = new Date("2026-12-07T12:00:00Z");
 const ago = (seconds: number) => new Date(NOW.getTime() - seconds * 1000);
@@ -112,6 +112,23 @@ describe("isLessonComplete", () => {
   });
   it("is false when the duration is unknown", () => {
     expect(isLessonComplete(10, 0)).toBe(false);
+  });
+});
+
+describe("lessonPercent", () => {
+  it("is how far the learner played, rounded down", () => {
+    expect(lessonPercent(540, 600, false)).toBe(90);
+    expect(lessonPercent(199, 200, false)).toBe(99);
+    expect(lessonPercent(0, 600, false)).toBe(0);
+  });
+  it("is 100 only for a finished lesson", () => {
+    expect(lessonPercent(600, 600, false)).toBe(99);
+    expect(lessonPercent(900, 600, false)).toBe(99);
+    expect(lessonPercent(597, 600, true)).toBe(100);
+    expect(lessonPercent(0, 0, true)).toBe(100);
+  });
+  it("is unknown while the video's length is unknown", () => {
+    expect(lessonPercent(30, 0, false)).toBeNull();
   });
 });
 

@@ -63,6 +63,16 @@ export function isLessonComplete(watchedUntil: number, durationSeconds: number):
   return durationSeconds > 0 && watchedUntil >= durationSeconds - 3;
 }
 
+/**
+ * How much of a lesson was played, for the admin: rounded down, and never 100
+ * before the lesson counts as finished. Null while the length is unknown.
+ */
+export function lessonPercent(watchedUntil: number, durationSeconds: number, completed: boolean): number | null {
+  if (completed) return 100;
+  if (durationSeconds <= 0) return null;
+  return Math.min(99, Math.floor((watchedUntil / durationSeconds) * 100));
+}
+
 /** Counts only lessons that are still published; percent is rounded down. */
 export function courseProgress(
   publishedLessonIds: string[],

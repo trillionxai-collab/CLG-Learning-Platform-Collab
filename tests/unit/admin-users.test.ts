@@ -160,15 +160,11 @@ describe("getUserDetail", () => {
     expect(getUserById).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { joined_free: true, paid: false, earlyAccess: true },
-    { joined_free: true, paid: true, earlyAccess: false },
-    { joined_free: false, paid: false, earlyAccess: false },
-  ])("joined_free $joined_free, paid $paid: earlyAccess $earlyAccess", async ({ joined_free, paid, earlyAccess }) => {
+  const PROFILE = { id: ID, role: "learner", email: "a@x.test", full_name: "A", phone: null, created_at: "2026-12-01T00:00:00Z", joined_free: false };
+
+  /** A database that answers each table's list query with these rows. */
+  function detailDb(profile: object, tables: Record<string, unknown[]>) {
     requireAdmin.mockResolvedValue();
-    const profile = { id: ID, role: "learner", email: "a@x.test", full_name: "A", phone: null, created_at: "2026-12-01T00:00:00Z", joined_free };
-    const purchase = { status: "paid", razorpay_payment_id: "pay_1", receipt_no: "CL-1", method: "upi", amount_paise: 19900, paid_at: "2026-12-02T00:00:00Z", created_at: "2026-12-02T00:00:00Z" };
-    // Every list query ends in a different call, so the chain answers `rows` wherever it is awaited.
     const chain = (rows: unknown[]) => {
       const query = {
         select: () => query,
@@ -181,11 +177,68 @@ describe("getUserDetail", () => {
       return query;
     };
     createAdminClient.mockReturnValue({
-      from: (table: string) => chain(table === "purchases" && paid ? [purchase] : []),
+      from: (table: string) => chain(tables[table] ?? []),
       auth: { admin: { getUserById: async () => ({ data: { user: null }, error: null }) } },
     });
+  }
+
+  it.each([
+    { joined_free: true, paid: false, earlyAccess: true },
+    { joined_free: true, paid: true, earlyAccess: false },
+    { joined_free: false, paid: false, earlyAccess: false },
+  ])("joined_free $joined_free, paid $paid: earlyAccess $earlyAccess", async ({ joined_free, paid, earlyAccess }) => {
+    const purchase = { status: "paid", razorpay_payment_id: "pay_1", receipt_no: "CL-1", method: "upi", amount_paise: 19900, paid_at: "2026-12-02T00:00:00Z", created_at: "2026-12-02T00:00:00Z" };
+    detailDb({ ...PROFILE, joined_free }, { purchases: paid ? [purchase] : [] });
     const { getUserDetail } = await import("@/lib/admin-users");
 
     await expect(getUserDetail(ID)).resolves.toMatchObject({ id: ID, earlyAccess });
+  });
+
+  it("lists every published lesson of a started course, in order, with percent and time", async () => {
+    const course = (id: string, status = "published") => ({ id, title: `Course ${id}`, status });
+    const report = (lesson: string, seconds: number, over: object = {}) => ({
+      lesson_id: lesson,
+      watched_until: seconds,
+      seconds_watched: seconds,
+      completed_at: null,
+      updated_at: "2026-12-10T00:00:00Z",
+      lessons: { course_id: "c1", status: "published", courses: course("c1") },
+      ...over,
+    });
+    detailDb(PROFILE, {
+      lesson_progress: [
+        report("l3", 540, { updated_at: "2026-12-12T00:00:00Z" }),
+        report("l1", 597, { seconds_watched: 900, completed_at: "2026-12-10T00:00:00Z" }),
+        // Watched before the lesson, or its course, was unpublished.
+        report("draft", 50, { lessons: { course_id: "c1", status: "draft", courses: course("c1") } }),
+        report("gone", 7, { lessons: { course_id: "c2", status: "published", courses: course("c2", "draft") } }),
+      ],
+      // As the database may return them: not in course order.
+      lessons: [
+        { id: "l3", course_id: "c1", position: 5, title: "Third", duration_seconds: 600 },
+        { id: "l1", course_id: "c1", position: 1, title: "First", duration_seconds: 600 },
+        { id: "l2", course_id: "c1", position: 3, title: "Second", duration_seconds: 300 },
+      ],
+    });
+    const { getUserDetail } = await import("@/lib/admin-users");
+
+    const user = await getUserDetail(ID);
+    expect(user?.courses).toEqual([
+      {
+        courseId: "c1",
+        title: "Course c1",
+        completed: 1,
+        total: 3,
+        percent: 33,
+        secondsWatched: 1440,
+        lessons: [
+          { lessonId: "l1", number: 1, title: "First", durationSeconds: 600, percent: 100, secondsWatched: 900, completed: true, lastWatchedAt: "2026-12-10T00:00:00Z" },
+          { lessonId: "l2", number: 2, title: "Second", durationSeconds: 300, percent: 0, secondsWatched: 0, completed: false, lastWatchedAt: null },
+          { lessonId: "l3", number: 3, title: "Third", durationSeconds: 600, percent: 90, secondsWatched: 540, completed: false, lastWatchedAt: "2026-12-12T00:00:00Z" },
+        ],
+      },
+    ]);
+    // Everything ever watched, like "Learned" on the learner's own profile.
+    expect(user?.secondsWatched).toBe(1497);
   });
 });

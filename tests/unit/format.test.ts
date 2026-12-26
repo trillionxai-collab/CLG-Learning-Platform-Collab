@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatClock, formatDuration, lessonCountLabel } from "@/lib/format";
+import { formatBytes, formatClock, formatDuration, formatWatchTime, lessonCountLabel } from "@/lib/format";
 
 describe("formatDuration", () => {
   it("shows hours and minutes", () => {
@@ -13,6 +13,17 @@ describe("formatDuration", () => {
   it("rounds to the nearest minute", () => {
     expect(formatDuration(89)).toBe("1m");
     expect(formatDuration(3599)).toBe("1h 0m");
+  });
+});
+
+describe("formatWatchTime", () => {
+  it("shows seconds, then minutes, then hours, always rounded down", () => {
+    expect(formatWatchTime(0)).toBe("0 sec");
+    expect(formatWatchTime(45)).toBe("45 sec");
+    expect(formatWatchTime(60)).toBe("1m");
+    expect(formatWatchTime(720)).toBe("12m");
+    expect(formatWatchTime(3599)).toBe("59m");
+    expect(formatWatchTime(3900)).toBe("1h 5m");
   });
 });
 

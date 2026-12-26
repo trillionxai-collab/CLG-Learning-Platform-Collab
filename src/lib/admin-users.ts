@@ -1,8 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/admin-auth";
+import { numberLessons } from "@/lib/lesson-number";
 import { normalizeIndianMobile } from "@/lib/phone";
-import { courseProgress } from "@/lib/progress";
+import { courseProgress, lessonPercent } from "@/lib/progress";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -93,12 +94,32 @@ export type UserPurchase = {
   paidAt: string;
 };
 
+export type UserLessonProgress = {
+  lessonId: string;
+  /** 1-based place among the published lessons, as the learner sees it. */
+  number: number;
+  title: string;
+  durationSeconds: number;
+  /** How much was played; skipping ahead does not count. Null while the video's length is unknown. */
+  percent: number | null;
+  /** Real playing time; watching again counts, so it can be longer than the video. */
+  secondsWatched: number;
+  completed: boolean;
+  /** Null: never opened. */
+  lastWatchedAt: string | null;
+};
+
 export type UserCourseProgress = {
   courseId: string;
   title: string;
   completed: number;
   total: number;
+  /** Finished lessons, as the learner sees it. */
   percent: number;
+  /** The sum of `lessons`. */
+  secondsWatched: number;
+  /** Every published lesson, in course order. */
+  lessons: UserLessonProgress[];
 };
 
 export type UserDetail = {
@@ -117,6 +138,8 @@ export type UserDetail = {
   courses: UserCourseProgress[];
   lessonsCompleted: number;
   lessonsTotal: number;
+  /** Everything ever watched, unpublished lessons too: the same total as "Learned" on the learner's profile. */
+  secondsWatched: number;
   certificates: { credentialId: string; courseTitle: string; issuedAt: string }[];
 };
 
@@ -145,11 +168,9 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
     db
       .from("lesson_progress")
       .select(
-        "lesson_id, completed_at, updated_at, lessons!inner(course_id, status, courses!inner(id, title, status))",
+        "lesson_id, watched_until, seconds_watched, completed_at, updated_at, lessons!inner(course_id, status, courses!inner(id, title, status))",
       )
-      .eq("user_id", id)
-      .eq("lessons.status", "published")
-      .eq("lessons.courses.status", "published"),
+      .eq("user_id", id),
     db
       .from("certificates")
       .select("credential_id, issued_at, course_title")
@@ -172,33 +193,51 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
   const all = purchases.data.map(toPurchase);
 
   // Courses the learner has progress in, with the published-lessons rule of the learner's own view.
-  const byCourse = new Map<string, { title: string; done: string[]; last: string }>();
-  for (const row of progress.data) {
-    const course = row.lessons.courses;
-    const entry = byCourse.get(course.id) ?? { title: course.title, done: [], last: "" };
-    if (row.completed_at) entry.done.push(row.lesson_id);
-    if (row.updated_at > entry.last) entry.last = row.updated_at;
-    byCourse.set(course.id, entry);
+  const reports = new Map(progress.data.map((row) => [row.lesson_id, row]));
+  const started = new Map<string, { title: string; last: string }>();
+  for (const { lessons: lesson, updated_at } of progress.data) {
+    const course = lesson.courses;
+    if (lesson.status !== "published" || course.status !== "published") continue;
+    const last = started.get(course.id)?.last ?? "";
+    started.set(course.id, { title: course.title, last: updated_at > last ? updated_at : last });
   }
 
   let courses: UserCourseProgress[] = [];
-  if (byCourse.size > 0) {
+  if (started.size > 0) {
     const lessons = await db
       .from("lessons")
-      .select("id, course_id")
-      .in("course_id", [...byCourse.keys()])
+      .select("id, course_id, position, title, duration_seconds")
+      .in("course_id", [...started.keys()])
       .eq("status", "published");
     if (lessons.error) throw new Error(`Could not load lessons: ${lessons.error.message}`);
-    courses = [...byCourse.entries()]
+    courses = [...started.entries()]
       .sort(([, a], [, b]) => b.last.localeCompare(a.last))
-      .map(([courseId, entry]) => ({
-        courseId,
-        title: entry.title,
-        ...courseProgress(
-          lessons.data.filter((l) => l.course_id === courseId).map((l) => l.id),
-          entry.done,
-        ),
-      }));
+      .map(([courseId, { title }]) => {
+        const watched = numberLessons(lessons.data.filter((l) => l.course_id === courseId)).map((l): UserLessonProgress => {
+          const report = reports.get(l.id);
+          const completed = report?.completed_at != null;
+          return {
+            lessonId: l.id,
+            number: l.number,
+            title: l.title,
+            durationSeconds: l.duration_seconds,
+            percent: lessonPercent(report?.watched_until ?? 0, l.duration_seconds, completed),
+            secondsWatched: report?.seconds_watched ?? 0,
+            completed,
+            lastWatchedAt: report?.updated_at ?? null,
+          };
+        });
+        return {
+          courseId,
+          title,
+          ...courseProgress(
+            watched.map((l) => l.lessonId),
+            watched.filter((l) => l.completed).map((l) => l.lessonId),
+          ),
+          secondsWatched: watched.reduce((sum, l) => sum + l.secondsWatched, 0),
+          lessons: watched,
+        };
+      });
   }
 
   const payment = all.find((p) => p.status === "paid") ?? null;
@@ -215,6 +254,7 @@ export async function getUserDetail(id: string): Promise<UserDetail | null> {
     courses,
     lessonsCompleted: courses.reduce((sum, c) => sum + c.completed, 0),
     lessonsTotal: courses.reduce((sum, c) => sum + c.total, 0),
+    secondsWatched: progress.data.reduce((sum, row) => sum + row.seconds_watched, 0),
     certificates: certificates.data.map((row) => ({
       credentialId: row.credential_id,
       courseTitle: row.course_title,

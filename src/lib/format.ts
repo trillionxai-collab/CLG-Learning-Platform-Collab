@@ -6,6 +6,14 @@ export function formatDuration(seconds: number): string {
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
+/** Time really spent watching, rounded down: 45 -> "45 sec", 720 -> "12m", 3900 -> "1h 5m". */
+export function formatWatchTime(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  if (whole < 60) return `${whole} sec`;
+  const minutes = Math.floor(whole / 60);
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 /** A single video's length as a clock, e.g. 312 -> "5:12". */
 export function formatClock(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
