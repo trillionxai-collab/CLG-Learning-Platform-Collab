@@ -137,8 +137,7 @@ async function signInWithMagicLink(email: string): Promise<boolean> {
 
 /**
  * Send Verification. Stores nothing: no account, cookie or email. Checks the
- * CAPTCHA first, so a script can neither send codes nor probe which mobiles
- * and emails are registered. Refuses a registered mobile or an email on a finished account, then sends the 4-digit
+ * CAPTCHA first, so a script cannot send codes. Refuses a registered mobile or an email on a finished account, then sends the 4-digit
  * WhatsApp code. If WhatsApp fails the user still goes on to the code step
  * (`whatsappSent: false`) and can resend. A code still in its 60 s wait
  * counts as sent.
@@ -407,7 +406,9 @@ export async function verifyResetOtp(input: {
     const { data: existing, error: lookupError } = await profileByEmail(email);
     if (lookupError) return fail(MSG.generic);
     // Checked here too: a code can be requested in other ways than step 1.
-    if (!existing?.email_verified_at) return fail(MSG.emailNotVerified);
+    // Answered like a wrong code: this step has no CAPTCHA, so it must not
+    // tell a script which emails have a verified account.
+    if (!existing?.email_verified_at) return fail(MSG.badCode);
     const verified = await verifyEmailOtp({ email, token: input.token });
     if (verified.ok) await allowNewPassword(existing.id);
     return verified;

@@ -472,7 +472,7 @@ describe("a new password needs a code just checked", () => {
     lookup = byEmail(null);
     expect(await actions.verifyResetOtp({ identifier: "me@test.local", token: "123456" })).toEqual({
       ok: false,
-      error: "This email isn't verified. Use your mobile number to reset.",
+      error: "That code is wrong or has expired.",
     });
     expect(auth.verifyOtp).not.toHaveBeenCalled();
     expect(cookieJar.size).toBe(0);
