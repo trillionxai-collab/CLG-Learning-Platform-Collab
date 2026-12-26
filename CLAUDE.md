@@ -19,6 +19,7 @@ Next.js (App Router, `src/`, TypeScript) + Tailwind CSS v4 + Supabase (Postgres,
 - `npm run dev`: dev server on http://localhost:3000
 - `npm test`: Vitest, `tests/unit` and `tests/integration`; `tests/unit/purchases.test.ts` and `tests/integration` talk to the local DB, so they need `supabase start` and `.env.local`
 - `npm run test:e2e`: Playwright (`tests/e2e`, starts `npm run dev`)
+- Payments: the admin's switch is the one row of `payment_settings` (read it with `getPaymentSettings()`, `src/lib/payments.ts`); `has_platform_access()` decides who gets in. Locally it is on at ₹199. `tests/e2e/payments.spec.ts` changes it, so it runs last, alone: `npx playwright test --project=payments --no-deps`
 - `npm run db:test`: `supabase test db` (pgTAP)
 - `node scripts/time-clicks.mjs`: builds, then times taps against the local DB; `--check` fails unless every page's grey placeholder (`loading.tsx`, `src/components/ui/Skeletons.tsx`) shows at once
 - `npm run lint`, `npm run build`

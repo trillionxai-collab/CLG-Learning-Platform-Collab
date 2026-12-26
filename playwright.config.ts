@@ -40,7 +40,18 @@ export default defineConfig({
   // Local GoTrue sign-in rate limits make the default worker count flaky.
   workers: 2,
   use: { baseURL: BASE_URL },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // The payment switch changes every page for everyone, so its spec runs alone,
+  // after the others. On its own: `--project=payments --no-deps`.
+  globalSetup: "./tests/e2e/global-setup.ts",
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: "payments.spec.ts" },
+    {
+      name: "payments",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: "payments.spec.ts",
+      dependencies: ["chromium"],
+    },
+  ],
   // With reuseExistingServer, a dev server you started yourself is reused as
   // is: it needs RAZORPAY_API_BASE=http://127.0.0.1:4010/v1 for checkout tests,
   // BUNNY_API_BASE=http://127.0.0.1:4011 for the admin content tests and the
