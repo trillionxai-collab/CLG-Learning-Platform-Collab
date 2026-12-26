@@ -34,6 +34,7 @@ type User = Awaited<ReturnType<typeof createTestUser>>;
 
 /** A signed-in learner (optionally with access); removed after the test. */
 async function learner(page: Page, opts: { access?: boolean } = {}): Promise<User> {
+  await page.route(/mediadelivery\.net/, (route) => route.fulfill({ body: "" }));
   const user = await createTestUser();
   cleanup.push(async () => {
     const files = (await db().storage.from("avatars").list(user.id)).data ?? [];
@@ -110,23 +111,23 @@ function pngOfAboutBytes(bytes: number): Buffer {
 test.describe("saved", () => {
   test("saving a course lists it under Courses; unsaving removes it", async ({ page }) => {
     await learner(page);
-    await page.goto("/courses/vijaya-basics");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Save Vijaya Basics" }).click();
+    await expect(page.getByRole("button", { name: "Remove Vijaya Basics from saved" })).toBeVisible();
 
     await page.goto("/saved");
     await expect(page.getByRole("link", { name: "All (1)" })).toBeVisible();
     await page.getByRole("link", { name: "Courses (1)" }).click();
     await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toBeVisible();
+    await expect(page.getByText("Course · Natural Living")).toBeVisible();
     await expect(page.getByRole("link", { name: "Lessons (0)" })).toBeVisible();
 
     await page.getByRole("button", { name: "Remove Vijaya Basics from saved" }).click();
     await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toHaveCount(0);
     await expect(page.getByText("Nothing saved yet")).toBeVisible();
 
-    // The course page agrees.
-    await page.goto("/courses/vijaya-basics");
-    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    // Discover agrees.
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Save Vijaya Basics" })).toBeVisible();
   });
 
   test("saving a lesson lists it under Lessons", async ({ page }) => {
@@ -139,10 +140,9 @@ test.describe("saved", () => {
     await page.goto("/saved?tab=lessons");
     await expect(page.getByRole("link", { name: "Lessons (1)" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "What is Vijaya?" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Watch Lesson" })).toHaveAttribute(
-      "href",
-      `/courses/vijaya-basics/lessons/${data!.id}`,
-    );
+    await expect(page.getByText("Lesson 1 · Vijaya Basics")).toBeVisible();
+    await page.getByRole("link", { name: /What is Vijaya\?/ }).click();
+    await expect(page).toHaveURL(`/courses/vijaya-basics/lessons/${data!.id}`);
   });
 });
 
@@ -160,8 +160,12 @@ test.describe("my courses", () => {
     await expect(page.getByRole("link", { name: "Completed (1)" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Calm Mind" })).toBeVisible();
-    await expect(page.getByText("1 of 4 lessons completed • 25%")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Continue Lesson 2" })).toBeVisible();
+    const started = page.getByRole("link", { name: /Vijaya Basics/ });
+    await expect(started).toHaveAccessibleName("Vijaya Basics 1 of 4 lessons watched");
+    await expect(started).toHaveAttribute("href", `/courses/vijaya-basics/lessons/${(await lessonIds(VIJAYA_ID))[1]}`);
+    expect(await page.getByRole("progressbar").evaluateAll((bars) => bars.map((b) => b.ariaValueNow))).toEqual(
+      expect.arrayContaining(["25", "100"]),
+    );
 
     await page.getByRole("link", { name: "In Progress (1)" }).click();
     await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toBeVisible();
@@ -170,7 +174,8 @@ test.describe("my courses", () => {
     await page.getByRole("link", { name: "Completed (1)" }).click();
     await expect(page.getByRole("heading", { name: "Calm Mind" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Vijaya Basics" })).toHaveCount(0);
-    await page.getByRole("link", { name: "View Certificate" }).click();
+    await expect(page.getByRole("link", { name: "Calm Mind Completed" })).toBeVisible();
+    await page.getByRole("link", { name: "View certificate" }).click();
     await expect(page).toHaveURL(/\/certificates\/CL-CERT-/);
     await expect(page.getByRole("heading", { name: "Calm Mind" })).toBeVisible();
   });

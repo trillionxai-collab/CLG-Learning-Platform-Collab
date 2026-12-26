@@ -14,12 +14,13 @@ export type MyCourse = {
   slug: string;
   title: string;
   thumbnailPath: string | null;
+  /** All published lessons together. */
+  durationSeconds: number;
   completed: number;
   total: number;
   percent: number;
   /** The first published lesson not yet completed (or the first lesson when all are done). */
   nextLessonId: string;
-  nextLessonNumber: number;
   /** Credential id when the course is complete and a certificate exists. */
   credentialId: string | null;
 };
@@ -55,7 +56,7 @@ export async function getMyCourses(userId: string): Promise<MyCourse[]> {
   const [lessons, certificates] = await Promise.all([
     supabase
       .from("lessons")
-      .select("id, course_id")
+      .select("id, course_id, duration_seconds")
       .in("course_id", courseIds)
       .eq("status", "published")
       .order("position"),
@@ -67,7 +68,8 @@ export async function getMyCourses(userId: string): Promise<MyCourse[]> {
   return [...byCourse.entries()]
     .sort(([, a], [, b]) => b.last.localeCompare(a.last))
     .flatMap(([courseId, { course, done }]) => {
-      const ids = lessons.data.filter((l) => l.course_id === courseId).map((l) => l.id);
+      const published = lessons.data.filter((l) => l.course_id === courseId);
+      const ids = published.map((l) => l.id);
       if (ids.length === 0) return [];
       const summary = courseProgress(ids, done);
       const doneSet = new Set(done);
@@ -78,9 +80,9 @@ export async function getMyCourses(userId: string): Promise<MyCourse[]> {
           slug: course.slug,
           title: course.title,
           thumbnailPath: course.thumbnail_path,
+          durationSeconds: published.reduce((sum, l) => sum + l.duration_seconds, 0),
           ...summary,
           nextLessonId: ids[nextIndex],
-          nextLessonNumber: nextIndex + 1,
           credentialId:
             summary.percent === 100
               ? (certificates.data.find((c) => c.course_id === courseId)?.credential_id ?? null)
@@ -98,7 +100,6 @@ export type SavedCourse = {
   thumbnailPath: string | null;
   topic: string;
   lessonCount: number;
-  durationSeconds: number;
 };
 
 export type SavedLesson = {
@@ -111,7 +112,6 @@ export type SavedLesson = {
   courseTitle: string;
   thumbnailPath: string | null;
   durationSeconds: number;
-  isFreePreview: boolean;
 };
 
 export type SavedItem = SavedCourse | SavedLesson;
@@ -123,8 +123,8 @@ export async function getSavedItems(userId: string): Promise<SavedItem[]> {
     .from("saved_items")
     .select(
       `created_at,
-       courses(id, slug, title, thumbnail_path, topic, status, lessons(duration_seconds, status)),
-       lessons(id, title, duration_seconds, thumbnail_path, is_free_preview, status,
+       courses(id, slug, title, thumbnail_path, topic, status, lessons(status)),
+       lessons(id, title, duration_seconds, thumbnail_path, status,
          courses(slug, title, thumbnail_path, status, lessons(id, position, status)))`,
     )
     .eq("user_id", userId)
@@ -135,7 +135,6 @@ export async function getSavedItems(userId: string): Promise<SavedItem[]> {
     const course = row.courses;
     if (course) {
       if (course.status !== "published") return [];
-      const lessons = course.lessons.filter((l) => l.status === "published");
       return [
         {
           kind: "course",
@@ -144,8 +143,7 @@ export async function getSavedItems(userId: string): Promise<SavedItem[]> {
           title: course.title,
           thumbnailPath: course.thumbnail_path,
           topic: course.topic,
-          lessonCount: lessons.length,
-          durationSeconds: lessons.reduce((sum, l) => sum + l.duration_seconds, 0),
+          lessonCount: course.lessons.filter((l) => l.status === "published").length,
         },
       ];
     }
@@ -163,7 +161,6 @@ export async function getSavedItems(userId: string): Promise<SavedItem[]> {
           courseTitle: lesson.courses.title,
           thumbnailPath: lesson.thumbnail_path ?? lesson.courses.thumbnail_path,
           durationSeconds: lesson.duration_seconds,
-          isFreePreview: lesson.is_free_preview,
         },
       ];
     }

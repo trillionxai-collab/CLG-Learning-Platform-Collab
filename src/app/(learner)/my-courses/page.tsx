@@ -1,9 +1,11 @@
-import { MyCourseCard } from "@/components/library/MyCourseCard";
+import { MediaRow } from "@/components/course/MediaRow";
 import { UnlockBanner } from "@/components/course/UnlockBanner";
 import { ButtonLink } from "@/components/ui/Button";
-import { ChipLink } from "@/components/ui/Chip";
+import { ChipNav } from "@/components/ui/Chip";
+import { TapLink } from "@/components/ui/TapLink";
 import { getViewer } from "@/lib/access";
-import { getMyCourses } from "@/lib/library";
+import { formatDuration } from "@/lib/format";
+import { getMyCourses, type MyCourse } from "@/lib/library";
 
 const TABS = [
   { key: "all", label: "All" },
@@ -29,24 +31,22 @@ export default async function MyCoursesPage({ searchParams }: PageProps<"/my-cou
   );
 
   return (
-    <main className="flex flex-col gap-gutter-lg px-gutter-md py-gutter-md pb-gutter-xl md:px-gutter-lg">
-      <h1 className="font-headline text-headline-md text-on-surface md:text-headline-lg">My Courses</h1>
-      <nav aria-label="Course filter" className="flex items-center gap-gutter-sm overflow-x-auto">
-        {TABS.map((t) => (
-          <ChipLink
-            key={t.key}
-            href={t.key === "all" ? "/my-courses" : `/my-courses?tab=${t.key}`}
-            active={tab === t.key}
-          >
-            {t.label} ({counts[t.key]})
-          </ChipLink>
-        ))}
-      </nav>
-
+    <main className="max-w-[860px] pb-gutter-xl md:pl-gutter-sm md:pr-gutter-lg">
+      <h1 className="px-3 pb-gutter-sm pt-gutter-sm text-[22px] font-bold leading-7 text-on-surface md:px-gutter-sm md:pt-gutter-xs md:text-[28px] md:leading-9">
+        My Courses
+      </h1>
+      <ChipNav
+        label="Course filter"
+        chips={TABS.map((t) => ({
+          href: t.key === "all" ? "/my-courses" : `/my-courses?tab=${t.key}`,
+          label: `${t.label} (${counts[t.key]})`,
+          active: tab === t.key,
+        }))}
+      />
       <UnlockBanner hasAccess={viewer.hasAccess} />
 
       {visible.length === 0 ? (
-        <div className="flex flex-col items-center gap-gutter-md py-gutter-xl text-center">
+        <div className="flex flex-col items-center gap-gutter-md px-3 py-gutter-xl text-center">
           <p className="font-body text-body-md text-on-surface-variant">
             {courses.length === 0
               ? "You haven't started a course yet."
@@ -55,12 +55,38 @@ export default async function MyCoursesPage({ searchParams }: PageProps<"/my-cou
           {courses.length === 0 && <ButtonLink href="/">Browse Courses</ButtonLink>}
         </div>
       ) : (
-        <section className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-3">
+        <section aria-label="Courses" className="pt-gutter-xs md:pt-gutter-sm">
           {visible.map((course) => (
-            <MyCourseCard key={course.courseId} course={course} hasAccess={viewer.hasAccess} />
+            <CourseRow key={course.courseId} course={course} hasAccess={viewer.hasAccess} />
           ))}
         </section>
       )}
     </main>
+  );
+}
+
+function CourseRow({ course, hasAccess }: { course: MyCourse; hasAccess: boolean }) {
+  const finished = course.percent === 100;
+  return (
+    <MediaRow
+      size="lg"
+      // Without access the course's own address picks the free preview.
+      href={hasAccess ? `/courses/${course.slug}/lessons/${course.nextLessonId}` : `/courses/${course.slug}`}
+      title={course.title}
+      meta={finished ? "Completed" : `${course.completed} of ${course.total} lessons watched`}
+      thumbnailPath={course.thumbnailPath}
+      badge={course.durationSeconds > 0 ? formatDuration(course.durationSeconds) : undefined}
+      percent={course.percent}
+      extra={
+        course.credentialId && (
+          <TapLink
+            href={`/certificates/${course.credentialId}`}
+            className="-ml-gutter-xs inline-block rounded-sm px-gutter-xs py-gutter-xs font-label text-label-md text-primary hover:underline md:text-label-lg"
+          >
+            View certificate
+          </TapLink>
+        )
+      }
+    />
   );
 }

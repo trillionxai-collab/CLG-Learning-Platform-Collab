@@ -67,7 +67,7 @@ export function DiscoverSkeleton() {
 export function RowsSkeleton({ page }: { page: string }) {
   return (
     <Frame page={page} className="max-w-[860px] md:pl-gutter-sm md:pr-gutter-lg">
-      <Bone className="mx-3 mb-gutter-sm mt-gutter-sm h-7 w-36 md:mx-gutter-sm" />
+      <Bone className="mx-3 my-gutter-sm h-7 w-36 md:mx-gutter-sm md:mt-gutter-xs md:h-9" />
       <Chips />
       {times(4, (i) => (
         <div key={i} className="flex gap-3 px-3 py-gutter-sm md:px-gutter-sm md:py-1.5">

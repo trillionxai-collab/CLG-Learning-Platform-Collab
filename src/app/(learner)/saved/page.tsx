@@ -1,8 +1,10 @@
-import { SavedCard } from "@/components/library/SavedCard";
+import { MediaRow } from "@/components/course/MediaRow";
+import { SaveButton } from "@/components/course/SaveButton";
 import { UnlockBanner } from "@/components/course/UnlockBanner";
-import { ChipLink } from "@/components/ui/Chip";
+import { ChipNav } from "@/components/ui/Chip";
 import { getViewer } from "@/lib/access";
-import { getSavedItems } from "@/lib/library";
+import { formatClock, lessonsLabel } from "@/lib/format";
+import { getSavedItems, type SavedItem } from "@/lib/library";
 
 const TABS = [
   { key: "all", label: "All" },
@@ -28,36 +30,62 @@ export default async function SavedPage({ searchParams }: PageProps<"/saved">) {
   );
 
   return (
-    <main className="flex flex-col gap-gutter-lg px-gutter-md py-gutter-md pb-gutter-xl md:px-gutter-lg">
-      <h1 className="font-headline text-headline-md text-on-surface md:text-headline-lg">Saved</h1>
-      <nav aria-label="Saved filter" className="flex items-center gap-gutter-sm overflow-x-auto">
-        {TABS.map((t) => (
-          <ChipLink
-            key={t.key}
-            href={t.key === "all" ? "/saved" : `/saved?tab=${t.key}`}
-            active={tab === t.key}
-          >
-            {t.label} ({counts[t.key]})
-          </ChipLink>
-        ))}
-      </nav>
-
+    <main className="max-w-[860px] pb-gutter-xl md:pl-gutter-sm md:pr-gutter-lg">
+      <h1 className="px-3 pb-gutter-sm pt-gutter-sm text-[22px] font-bold leading-7 text-on-surface md:px-gutter-sm md:pt-gutter-xs md:text-[28px] md:leading-9">
+        Saved
+      </h1>
+      <ChipNav
+        label="Saved filter"
+        chips={TABS.map((t) => ({
+          href: t.key === "all" ? "/saved" : `/saved?tab=${t.key}`,
+          label: `${t.label} (${counts[t.key]})`,
+          active: tab === t.key,
+        }))}
+      />
       <UnlockBanner hasAccess={viewer.hasAccess} />
 
       {visible.length === 0 ? (
-        <div className="flex flex-col items-center gap-gutter-xs py-gutter-xl text-center">
+        <div className="flex flex-col items-center gap-gutter-xs px-3 py-gutter-xl text-center">
           <p className="font-title text-title-md text-on-surface">Nothing saved yet</p>
           <p className="font-body text-body-md text-on-surface-variant">
             Tap the bookmark on a course or lesson to keep it here.
           </p>
         </div>
       ) : (
-        <section className="grid grid-cols-1 gap-gutter-md sm:grid-cols-2 xl:grid-cols-3">
+        <section aria-label="Saved items" className="pt-gutter-xs md:pt-gutter-sm">
           {visible.map((item) => (
-            <SavedCard key={`${item.kind}-${item.id}`} item={item} hasAccess={viewer.hasAccess} />
+            <SavedRow key={`${item.kind}-${item.id}`} item={item} />
           ))}
         </section>
       )}
     </main>
+  );
+}
+
+function SavedRow({ item }: { item: SavedItem }) {
+  const course = item.kind === "course";
+  return (
+    <MediaRow
+      size="lg"
+      href={course ? `/courses/${item.slug}` : `/courses/${item.courseSlug}/lessons/${item.id}`}
+      title={item.title}
+      meta={course ? `Course · ${item.topic}` : `Lesson ${item.number} · ${item.courseTitle}`}
+      thumbnailPath={item.thumbnailPath}
+      badge={
+        course
+          ? lessonsLabel(item.lessonCount)
+          : item.durationSeconds > 0
+            ? formatClock(item.durationSeconds)
+            : undefined
+      }
+      action={
+        <SaveButton
+          variant="icon"
+          {...(course ? { courseId: item.id } : { lessonId: item.id })}
+          title={item.title}
+          initialSaved
+        />
+      }
+    />
   );
 }
