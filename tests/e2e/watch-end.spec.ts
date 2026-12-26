@@ -177,6 +177,7 @@ test("parts were skipped: says how many are left and opens the first at the miss
     .eq("lesson_id", lessons[1].id);
   await finish(page, lessons[3]);
   await expect(page.getByText("1 lesson left to get your certificate")).toBeVisible();
+  await expect(page.getByText("Part of lesson 2 is not watched yet. Skipped parts don't count.")).toBeVisible();
   await expect(page.getByText("Course complete")).toHaveCount(0);
 
   const player = await fakePlayer(page);

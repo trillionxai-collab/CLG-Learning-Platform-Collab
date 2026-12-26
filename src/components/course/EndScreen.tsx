@@ -50,9 +50,15 @@ export function EndScreen({
       )}
       {state.kind === "left" && (
         <>
-          <p role="status" className="px-gutter-xl text-[16px] font-medium leading-[22px] lg:text-[20px] lg:leading-7">
-            {state.count} {state.count === 1 ? "lesson" : "lessons"} left to get your certificate
-          </p>
+          <div role="status" className="px-gutter-xl">
+            <p className="text-[16px] font-medium leading-[22px] lg:text-[20px] lg:leading-7">
+              {state.count} {state.count === 1 ? "lesson" : "lessons"} left to get your certificate
+            </p>
+            <p className="mt-gutter-xs text-body-sm text-surface/80 lg:text-[14px]">
+              Part of {state.first.id === currentId ? "this lesson" : `lesson ${state.first.number}`} is not watched
+              yet. Skipped parts don&apos;t count.
+            </p>
+          </div>
           <div className="mt-2.5 flex">
             {state.first.id === currentId ? (
               // This same lesson: a full load, so the player starts again.
