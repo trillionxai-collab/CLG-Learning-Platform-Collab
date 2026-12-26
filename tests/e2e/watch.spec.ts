@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
 import { expectNotFound } from "../helpers/not-found";
+import { fakePlayer } from "../helpers/player";
 
 /**
  * Watch lesson. The Bunny embed is never really loaded: its host is stubbed,
@@ -125,6 +126,70 @@ test.describe("watch lesson", () => {
     await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
     await expect(page.getByRole("button", { name: /Views?$/ })).toHaveCount(0);
+  });
+});
+
+test.describe("leaving a lesson", () => {
+  const cleanup: Array<() => Promise<void>> = [];
+  test.afterEach(async () => {
+    for (const fn of cleanup.splice(0)) await fn();
+  });
+
+  const secondsWatched = async (userId: string, lessonId: string) => {
+    const { data, error } = await db()
+      .from("lesson_progress")
+      .select("seconds_watched")
+      .eq("user_id", userId)
+      .eq("lesson_id", lessonId)
+      .maybeSingle();
+    if (error) throw error;
+    return data?.seconds_watched ?? 0;
+  };
+
+  /** Plays to 0:09. The server only believes about real time, so this takes a few seconds. */
+  async function playNineSeconds(page: Page, userId: string, lesson: { url: string; id: string }) {
+    const player = await fakePlayer(page);
+    await page.goto(lesson.url);
+    await player.emit("play");
+    await expect
+      .poll(async () => (await db().from("lesson_progress").select("lesson_id").eq("user_id", userId)).data?.length)
+      .toBe(1);
+    await page.waitForTimeout(3_500);
+    await player.emit("timeupdate", { seconds: 9 });
+    return player;
+  }
+
+  test("while playing: the last seconds are kept, for a link and for a full page load", async ({ page }) => {
+    const user = await learner(page, true, cleanup);
+    const first = await lessonUrl(1);
+    await playNineSeconds(page, user.id, first);
+    expect(await secondsWatched(user.id, first.id)).toBe(0);
+    await page.getByRole("link", { name: "Vijaya Basics" }).first().click();
+    await expect.poll(() => secondsWatched(user.id, first.id)).toBeGreaterThanOrEqual(3);
+
+    await db().from("lesson_progress").delete().eq("user_id", user.id);
+    await playNineSeconds(page, user.id, first);
+    await page.goto("/terms");
+    await expect.poll(() => secondsWatched(user.id, first.id)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("while paused: nothing is added", async ({ page }) => {
+    const user = await learner(page, true, cleanup);
+    const lesson = await lessonUrl(1);
+    const player = await playNineSeconds(page, user.id, lesson);
+    await player.emit("pause");
+    await expect.poll(() => secondsWatched(user.id, lesson.id)).toBeGreaterThanOrEqual(3);
+    const paused = await secondsWatched(user.id, lesson.id);
+
+    const leaving: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/progress")) leaving.push(request.url());
+    });
+    await page.waitForTimeout(1_500);
+    await page.goto("/terms");
+    await page.waitForTimeout(500);
+    expect(leaving).toEqual([]);
+    expect(await secondsWatched(user.id, lesson.id)).toBe(paused);
   });
 });
 

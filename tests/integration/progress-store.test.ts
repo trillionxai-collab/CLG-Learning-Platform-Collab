@@ -177,6 +177,32 @@ describe("recordProgressFor", () => {
     expect((await progressRow(viewer.userId, lesson.id))?.last_position).toBe(lesson.duration_seconds);
   });
 
+  it("two reports at the same moment never lose progress", async () => {
+    const { recordProgressFor } = await import("@/lib/progress-store");
+    const viewer = await newLearner(true);
+    const lesson = lessons[3]; // the longest
+    const c = clock();
+    const report = (positionSeconds: number, at: Date) =>
+      recordProgressFor(viewer, { lessonId: lesson.id, positionSeconds }, at);
+
+    // The very first report, from two tabs: neither finds a row.
+    const start = c.tick(0);
+    await Promise.all([report(3, start), report(0, start)]);
+    expect((await progressRow(viewer.userId, lesson.id))?.watched_until).toBe(3);
+
+    // Then the 15-second report and the leaving one, in either order.
+    for (let step = 1; step <= 12; step += 1) {
+      const at = c.tick(15);
+      const ahead = 3 + step * 15;
+      await Promise.all(step % 2 ? [report(ahead, at), report(ahead - 1, at)] : [report(ahead - 1, at), report(ahead, at)]);
+      expect(await progressRow(viewer.userId, lesson.id)).toMatchObject({
+        watched_until: ahead,
+        // The same 15 seconds are not counted twice.
+        seconds_watched: step * 15,
+      });
+    }
+  });
+
   it("completing all 4 lessons issues exactly one certificate, and replaying issues no second", async () => {
     const { recordProgressFor } = await import("@/lib/progress-store");
     const viewer = await newLearner(true);

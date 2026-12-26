@@ -42,7 +42,9 @@ function loadPlayerJs(): Promise<void> {
  * every 15 s while playing, and on pause, seek and end. The server decides
  * what counts; this component only says where the player is. On end it
  * reports the full duration. Reports are sent one at a time, in order, and a
- * failed report never interrupts playback.
+ * failed report never interrupts playback. Leaving while the video plays (to
+ * another page or app, or closing the tab) sends one last report as a beacon,
+ * which the browser delivers even after the page is gone.
  */
 export function BunnyPlayer({
   embedUrl,
@@ -66,6 +68,7 @@ export function BunnyPlayer({
     let active = true;
     let timer: ReturnType<typeof setInterval> | undefined;
     let currentTime = resumeAt; // latest `timeupdate`
+    let playing = false;
     let queue: Promise<unknown> = Promise.resolve();
 
     function send(position: number) {
@@ -82,6 +85,18 @@ export function BunnyPlayer({
         .catch(() => {});
     }
 
+    function sendLast() {
+      if (!playing) return;
+      const report = JSON.stringify({ lessonId, positionSeconds: Math.floor(currentTime) });
+      navigator.sendBeacon("/api/progress", report);
+    }
+    // Phones often go straight from hidden to closed, with no `pagehide`.
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden") sendLast();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", sendLast);
+
     loadPlayerJs()
       .then(() => {
         if (!active || !window.playerjs) return;
@@ -92,16 +107,19 @@ export function BunnyPlayer({
             if (typeof data?.seconds === "number") currentTime = data.seconds;
           });
           player.on("play", () => {
+            playing = true;
             send(currentTime);
             clearInterval(timer);
             timer = setInterval(() => send(currentTime), REPORT_EVERY_MS);
           });
           player.on("pause", () => {
+            playing = false;
             clearInterval(timer);
             send(currentTime);
           });
           player.on("seeked", () => player.getCurrentTime((seconds) => send(seconds)));
           player.on("ended", () => {
+            playing = false;
             clearInterval(timer);
             send(durationSeconds);
           });
@@ -112,6 +130,9 @@ export function BunnyPlayer({
     return () => {
       active = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", sendLast);
+      sendLast();
     };
   }, [lessonId, durationSeconds, resumeAt]);
 
