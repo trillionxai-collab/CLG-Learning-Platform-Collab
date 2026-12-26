@@ -119,6 +119,7 @@ export async function confirmCheckout(input: { orderId: string; paymentId: strin
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_NAME_LENGTH = 100;
+const MIN_PASSWORD = 8;
 const EMAIL_CODE = /^\d{6}$/;
 
 const MSG = {
@@ -143,6 +144,10 @@ const MSG = {
   wrongPassword: "Incorrect password.",
   captcha: "We couldn't check that you're human. Please try again.",
   currentPasswordRequired: "Enter your current password.",
+  passwordShort: "At least 8 characters",
+  passwordMismatch: "Passwords do not match",
+  samePassword: "Choose a password different from your old one.",
+  passwordChangedSignIn: "Your password was changed. Please sign in again.",
   emailNeedsPhoneCode: "Confirm this change with a WhatsApp code.",
   noPhone: "Add a mobile number to your account first.",
   emailRecoveryExpired: "Your email change has expired. Please start again.",
@@ -585,4 +590,45 @@ export async function verifyEmailRecovery(input: { code: string }): Promise<Acti
   await clearPhoneCode(phone).catch((e) => console.error(e));
   refreshProfile();
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Password change
+// ---------------------------------------------------------------------------
+
+/**
+ * Changes the password of someone who knows the current one. The server sets
+ * it (Supabase's own change asks for an emailed code when the sign-in is more
+ * than a day old), which ends every session of the account, so this device is
+ * signed in again with the new password.
+ */
+export async function changePassword(input: {
+  current: string;
+  password: string;
+  confirm: string;
+}): Promise<ActionResult> {
+  const { userId } = await getUserAccess();
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  const current = text(input.current);
+  const password = text(input.password);
+  if (!current) return fail(MSG.currentPasswordRequired);
+  if (password.length < MIN_PASSWORD) return fail(MSG.passwordShort);
+  if (password !== text(input.confirm)) return fail(MSG.passwordMismatch);
+  if (password === current) return fail(MSG.samePassword);
+
+  const admin = createAdminClient();
+  const own = await admin.from("profiles").select("email").eq("id", userId).maybeSingle();
+  if (own.error || !own.data) return fail(MSG.generic);
+  const { email } = own.data;
+
+  const checked = await checkPassword(email, current);
+  if (checked === "wrong") return fail(MSG.wrongPassword);
+  if (checked === "limited") return fail(MSG.rateLimited);
+
+  const changed = await admin.auth.admin.updateUserById(userId, { password });
+  if (changed.error) return fail(changed.error.code === "weak_password" ? MSG.passwordShort : MSG.generic);
+
+  const supabase = await createServerClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  return error ? fail(MSG.passwordChangedSignIn) : { ok: true };
 }

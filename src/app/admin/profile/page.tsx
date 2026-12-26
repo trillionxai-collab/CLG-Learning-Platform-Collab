@@ -1,5 +1,5 @@
 import { signOut } from "@/app/(auth)/actions";
-import { SecurityPassword } from "@/components/admin/SecurityPassword";
+import { ChangePassword } from "@/components/profile/ChangePassword";
 import { EditProfile } from "@/components/profile/EditProfile";
 import { VerifyEmail } from "@/components/profile/VerifyEmail";
 import { Icon } from "@/components/ui/Icon";
@@ -54,7 +54,7 @@ export default async function AdminProfilePage() {
           phone={viewer.phone}
           avatarUrl={viewer.avatarUrl}
         />
-        <SecurityPassword />
+        <ChangePassword variant="row" />
       </section>
 
       <form action={signOut}>

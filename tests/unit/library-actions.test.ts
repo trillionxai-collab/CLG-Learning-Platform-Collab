@@ -42,6 +42,7 @@ const auth = {
   updateUser: vi.fn(),
   verifyOtp: vi.fn(),
   signInWithOtp: vi.fn(),
+  signInWithPassword: vi.fn(),
 };
 const server = { from: (t: string) => builder(t), auth };
 
@@ -105,6 +106,7 @@ beforeEach(() => {
   auth.updateUser.mockReset();
   auth.verifyOtp.mockReset();
   auth.signInWithOtp.mockReset();
+  auth.signInWithPassword.mockReset().mockResolvedValue({ error: null });
   updateUserById.mockReset().mockResolvedValue({ error: null });
   storageExists.mockReset().mockResolvedValue({ data: true, error: null });
   storageRemove.mockReset().mockResolvedValue({ data: [], error: null });
@@ -685,6 +687,72 @@ describe("email recovery", () => {
         { email_verified_at: null },
         { email_verified_at: "2026-12-01" },
       ]);
+    });
+  });
+});
+
+describe("changePassword", () => {
+  const change = async (input: { current?: string; password?: string; confirm?: string } = {}) => {
+    const { changePassword } = await import("@/app/(learner)/actions");
+    return changePassword({ current: "old-secret", password: "new-secret", confirm: "new-secret", ...input });
+  };
+  beforeEach(() => {
+    results["profiles.maybeSingle"] = { data: { email: "me@test.local" } };
+  });
+
+  it("checks the current password, sets the new one and keeps this device signed in", async () => {
+    expect(await change()).toEqual({ ok: true });
+    expect(checkPassword).toHaveBeenCalledWith("me@test.local", "old-secret");
+    expect(updateUserById).toHaveBeenCalledWith(USER, { password: "new-secret" });
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: "me@test.local", password: "new-secret" });
+    expect(updateUserById.mock.invocationCallOrder[0]).toBeLessThan(
+      auth.signInWithPassword.mock.invocationCallOrder[0],
+    );
+  });
+
+  // Each input also breaks the rules after it, so the order is checked too.
+  it.each([
+    ["no current password", { current: "", password: "short", confirm: "x" }, "Enter your current password."],
+    ["a short new one", { current: "short", password: "short", confirm: "x" }, "At least 8 characters"],
+    ["two that differ", { password: "old-secret" }, "Passwords do not match"],
+    [
+      "the same one again",
+      { password: "old-secret", confirm: "old-secret" },
+      "Choose a password different from your old one.",
+    ],
+  ])("refuses %s before checking anything", async (_label, input, error) => {
+    expect(await change(input)).toEqual({ ok: false, error });
+    expect(checkPassword).not.toHaveBeenCalled();
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["wrong", "Incorrect password."],
+    ["limited", "Too many attempts. Please wait a minute and try again."],
+  ])("changes nothing when the current password is %s", async (result, error) => {
+    checkPassword.mockResolvedValue(result);
+    expect(await change()).toEqual({ ok: false, error });
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the account cannot be read", async () => {
+    results["profiles.maybeSingle"] = { error: { message: "db down" } };
+    expect((await change()).ok).toBe(false);
+    expect(checkPassword).not.toHaveBeenCalled();
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it("does not sign in again when the change was refused", async () => {
+    updateUserById.mockResolvedValue({ error: { code: "weak_password", message: "weak" } });
+    expect(await change()).toEqual({ ok: false, error: "At least 8 characters" });
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("says the password was changed when only the new sign-in failed", async () => {
+    auth.signInWithPassword.mockResolvedValue({ error: { message: "down" } });
+    expect(await change()).toEqual({
+      ok: false,
+      error: "Your password was changed. Please sign in again.",
     });
   });
 });

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { signOut } from "@/app/(auth)/actions";
+import { ChangePassword } from "@/components/profile/ChangePassword";
 import { EditProfile } from "@/components/profile/EditProfile";
 import { PurchaseHistory } from "@/components/profile/PurchaseHistory";
 import { VerifyEmail } from "@/components/profile/VerifyEmail";
@@ -83,6 +84,7 @@ export default async function ProfilePage() {
             phone={viewer.phone}
             avatarUrl={viewer.avatarUrl}
           />
+          <ChangePassword variant="button" />
           <form action={signOut}>
             <button
               type="submit"

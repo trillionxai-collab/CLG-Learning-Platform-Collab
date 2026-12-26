@@ -315,6 +315,35 @@ test.describe("profile", () => {
     await expect(page).not.toHaveURL(/\/auth/);
   });
 
+  test("Change Password needs the current one, and the new one signs in", async ({ page }) => {
+    const user = await learner(page);
+    await page.goto("/profile");
+    await page.getByRole("button", { name: "Change Password" }).click();
+    const dialog = page.getByRole("dialog", { name: "Change Password" });
+    await expect(dialog.getByRole("link", { name: "Forgot password?" })).toHaveAttribute("href", "/auth/forgot");
+
+    const submit = dialog.getByRole("button", { name: "Change Password" });
+    await dialog.getByLabel("Current Password").fill("not-the-password");
+    await dialog.getByLabel("New Password", { exact: true }).fill("a-new-password-1");
+    await dialog.getByLabel("Confirm New Password").fill("a-new-password-1");
+    await submit.click();
+    await expect(dialog.getByText("Incorrect password.")).toBeVisible();
+
+    await dialog.getByLabel("Current Password").fill(user.password);
+    await submit.click();
+    await expect(dialog.getByText("Your password has been changed.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+
+    // This device stays signed in...
+    await page.reload();
+    await expect(page.getByText(user.email, { exact: true })).toBeVisible();
+    // ...and only the new password works from now on.
+    await page.context().clearCookies();
+    await signIn(page, user.email, "a-new-password-1");
+    await expect(page).not.toHaveURL(/\/auth/);
+  });
+
   test("stats, purchase history and the receipt", async ({ page }) => {
     const user = await learner(page);
     await seedProgress(user.id, VIJAYA_ID, 2);
