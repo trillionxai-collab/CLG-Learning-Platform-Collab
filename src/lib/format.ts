@@ -27,6 +27,11 @@ export function lessonCountLabel(count: number): string {
   return `${count} ${count === 1 ? "Lesson" : "Lessons"}`;
 }
 
+/** "1 lesson" / "4 lessons", for the learner pages. */
+export function lessonsLabel(count: number): string {
+  return `${count} ${count === 1 ? "lesson" : "lessons"}`;
+}
+
 /** File size for resource rows, e.g. 2516582 -> "2.4 MB". */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

@@ -32,20 +32,30 @@ function Lines() {
   );
 }
 
-const learnerPage = "flex flex-col gap-gutter-lg px-gutter-md py-gutter-md pb-gutter-xl md:px-gutter-lg";
 const adminPage = "flex flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-gutter-lg";
 
-/** Discover, My Courses and Saved: an optional title, filter chips and a grid of cards. */
-export function CardGridSkeleton({ page, title = false }: { page: string; title?: boolean }) {
+function Chips() {
   return (
-    <Frame page={page} className={learnerPage}>
-      {title && <Bone className="h-8 w-40" />}
-      <div className="flex gap-gutter-sm">{times(3, (i) => <Bone key={i} className="h-7 w-20" />)}</div>
-      <div className="grid grid-cols-1 gap-x-gutter-md gap-y-gutter-xl sm:grid-cols-2 xl:grid-cols-3">
+    <div className="flex gap-gutter-sm px-3 pb-3 pt-gutter-xs md:gap-3 md:px-gutter-sm md:pt-gutter-sm">
+      <Bone className="h-8 w-11" />
+      <Bone className="h-8 w-32" />
+      <Bone className="h-8 w-28" />
+    </div>
+  );
+}
+
+/** Discover: filter chips and a grid of courses, edge to edge on phones. */
+export function DiscoverSkeleton() {
+  return (
+    <Frame page="discover" className="md:pl-gutter-sm md:pr-gutter-lg">
+      <Chips />
+      <div className="md:grid md:grid-cols-2 md:gap-x-gutter-md md:gap-y-9 md:px-gutter-sm lg:grid-cols-3">
         {times(6, (i) => (
-          <div key={i} className="flex flex-col gap-gutter-sm">
-            <Bone className="aspect-video !rounded-md" />
-            <Lines />
+          <div key={i}>
+            <Bone className="aspect-video !rounded-none md:!rounded-md" />
+            <div className="flex px-3 pb-gutter-lg pt-3 md:px-gutter-xs md:pb-0">
+              <Lines />
+            </div>
           </div>
         ))}
       </div>
@@ -53,21 +63,18 @@ export function CardGridSkeleton({ page, title = false }: { page: string; title?
   );
 }
 
-/** A course: picture, title and lessons on the left, the access box on the right. */
-export function CourseSkeleton() {
+/** My Courses and Saved: a title, filter chips and compact rows. */
+export function RowsSkeleton({ page }: { page: string }) {
   return (
-    <Frame
-      page="course"
-      className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-gutter-lg px-gutter-md py-gutter-md md:px-gutter-lg md:py-gutter-lg lg:grid-cols-12 lg:gap-gutter-xl"
-    >
-      <div className="flex flex-col gap-gutter-lg lg:col-span-8">
-        <Bone className="h-5 w-24" />
-        <Bone className="aspect-video !rounded-md" />
-        <Bone className="h-8 w-2/3" />
-        <Bone className="h-4 w-full" />
-        {times(4, (i) => <Bone key={i} className="h-14 !rounded-md" />)}
-      </div>
-      <Bone className="hidden h-72 !rounded-md lg:col-span-4 lg:block" />
+    <Frame page={page} className="max-w-[860px] md:pl-gutter-sm md:pr-gutter-lg">
+      <Bone className="mx-3 mb-gutter-sm mt-gutter-sm h-7 w-36 md:mx-gutter-sm" />
+      <Chips />
+      {times(4, (i) => (
+        <div key={i} className="flex gap-3 px-3 py-gutter-sm md:px-gutter-sm md:py-1.5">
+          <Bone className="aspect-video w-40 shrink-0 md:w-[246px] md:!rounded-md" />
+          <Lines />
+        </div>
+      ))}
     </Frame>
   );
 }

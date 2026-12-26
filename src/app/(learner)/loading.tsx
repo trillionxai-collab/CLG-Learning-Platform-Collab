@@ -1,5 +1,5 @@
-import { CardGridSkeleton } from "@/components/ui/Skeletons";
+import { DiscoverSkeleton } from "@/components/ui/Skeletons";
 
 export default function Loading() {
-  return <CardGridSkeleton page="discover" />;
+  return <DiscoverSkeleton />;
 }

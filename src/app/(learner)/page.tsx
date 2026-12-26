@@ -1,9 +1,11 @@
-import { ContinueLearningStrip } from "@/components/course/ContinueLearningStrip";
-import { CourseCard } from "@/components/course/CourseCard";
+import { CourseCard, courseMeta } from "@/components/course/CourseCard";
+import { MediaRow } from "@/components/course/MediaRow";
 import { UnlockBanner } from "@/components/course/UnlockBanner";
-import { ChipLink } from "@/components/ui/Chip";
+import { ChipNav } from "@/components/ui/Chip";
 import { getViewer } from "@/lib/access";
-import { getContinueLearning, listPublishedCourses } from "@/lib/catalog";
+import { getDiscoverCourses } from "@/lib/catalog";
+import { courseHref } from "@/lib/course-entry";
+import { lessonsLabel } from "@/lib/format";
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
@@ -24,10 +26,7 @@ export default async function DiscoverPage({ searchParams }: PageProps<"/">) {
   const q = first(params.q);
 
   const viewer = await getViewer();
-  const [courses, resume] = await Promise.all([
-    listPublishedCourses(),
-    getContinueLearning(viewer.userId),
-  ]);
+  const courses = await getDiscoverCourses(viewer);
 
   const topics = [...new Set(courses.map((c) => c.topic))].sort((a, b) => a.localeCompare(b));
   const needle = q.toLowerCase();
@@ -40,42 +39,43 @@ export default async function DiscoverPage({ searchParams }: PageProps<"/">) {
   );
 
   return (
-    <main className="flex flex-col gap-gutter-lg pb-gutter-xl">
-      <nav
-        aria-label="Course topics"
-        className="sticky top-12 z-20 flex items-center gap-gutter-sm overflow-x-auto border-b border-outline-variant bg-surface px-gutter-md py-gutter-sm md:top-14 md:border-b-0 md:px-gutter-lg"
-      >
-        <ChipLink href={topicHref("", q)} active={topic === ""}>
-          All
-        </ChipLink>
-        {topics.map((t) => (
-          <ChipLink key={t} href={topicHref(t, q)} active={topic === t}>
-            {t}
-          </ChipLink>
-        ))}
-      </nav>
+    <main className="pb-gutter-xl md:pl-gutter-sm md:pr-gutter-lg">
+      <h1 className="sr-only">Discover</h1>
+      <ChipNav
+        label="Course topics"
+        chips={["", ...topics].map((t) => ({ href: topicHref(t, q), label: t || "All", active: topic === t }))}
+      />
 
-      <div className="flex flex-col gap-gutter-lg px-gutter-md md:px-gutter-lg">
-        <h1 className="sr-only">Discover</h1>
-
-        {resume && <ContinueLearningStrip item={resume} />}
+      <div className="flex flex-col gap-3 md:gap-gutter-lg md:px-gutter-sm">
         <UnlockBanner hasAccess={viewer.hasAccess} />
 
-        <section aria-labelledby="courses-heading" className="flex flex-col gap-gutter-md">
-          <h2 id="courses-heading" className="font-headline text-headline-sm text-on-surface md:text-headline-md">
-            {q ? `Results for “${q}”` : "Featured Courses"}
-          </h2>
-          {visible.length === 0 ? (
-            <p className="py-gutter-xl text-center font-body text-body-md text-on-surface-variant">
-              No courses found
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 gap-x-gutter-md gap-y-gutter-xl sm:grid-cols-2 xl:grid-cols-3">
-              {visible.map((course) => (
-                <CourseCard key={course.id} course={course} hasAccess={viewer.hasAccess} />
-              ))}
-            </div>
-          )}
+        {visible.length === 0 && (
+          <p className="py-gutter-xl text-center font-body text-body-md text-on-surface-variant">
+            No courses found
+          </p>
+        )}
+        {q && visible.length > 0 && (
+          <section aria-label={`Results for “${q}”`} className="md:hidden">
+            {visible.map((course) => (
+              <MediaRow
+                key={course.id}
+                href={courseHref(course)}
+                title={course.title}
+                meta={courseMeta(course)}
+                thumbnailPath={course.thumbnailPath}
+                badge={lessonsLabel(course.lessonCount)}
+                percent={course.resume?.percent}
+              />
+            ))}
+          </section>
+        )}
+        <section
+          aria-label="Courses"
+          className={`${q ? "hidden" : ""} md:grid md:grid-cols-2 md:gap-x-gutter-md md:gap-y-9 lg:grid-cols-3`}
+        >
+          {visible.map((course) => (
+            <CourseCard key={course.id} course={course} />
+          ))}
         </section>
       </div>
     </main>

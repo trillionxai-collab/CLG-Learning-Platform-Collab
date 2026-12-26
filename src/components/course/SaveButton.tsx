@@ -7,9 +7,9 @@ import { Icon } from "@/components/ui/Icon";
 type Target = { courseId: string; lessonId?: never } | { lessonId: string; courseId?: never };
 
 /**
- * Save / unsave a course or lesson. `pill` (course and lesson pages) shows
- * "Save" / "Saved"; `icon` (Saved page cards) is a bookmark whose label names
- * the item. The Saved page re-renders after the action, so an unsaved card
+ * Save / unsave a course or lesson. `pill` (lesson pages) shows
+ * "Save" / "Saved"; `icon` (Discover cards and Saved rows) is a bookmark whose label
+ * names the item. The Saved page re-renders after the action, so an unsaved card
  * disappears.
  */
 export function SaveButton({
@@ -39,10 +39,13 @@ export function SaveButton({
         type="button"
         onClick={toggle}
         disabled={pending}
+        title={failed ? "Try again" : undefined}
         aria-label={saved ? `Remove ${title} from saved` : `Save ${title}`}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-primary hover:bg-surface-container disabled:opacity-60"
+        className={`tap flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-surface-container-high disabled:opacity-60 ${
+          failed ? "text-error" : "text-on-surface"
+        }`}
       >
-        <Icon name="bookmark" filled={saved} className="text-title-md" />
+        <Icon name="bookmark" filled={saved} />
       </button>
     );
   }

@@ -1,28 +1,24 @@
 import { ButtonLink } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { formatInr } from "@/lib/money";
 import { getPaymentSettings } from "@/lib/payments";
 
-/** "All-Access Platform Pass" banner. Hidden once the learner has access. */
+/** One line that offers every course for the fee. Gone once the learner has access. */
 export async function UnlockBanner({ hasAccess }: { hasAccess: boolean }) {
   if (hasAccess) return null;
   const { feePaise } = await getPaymentSettings();
 
   return (
     <section
-      aria-labelledby="unlock-banner-title"
-      className="flex flex-col gap-gutter-sm rounded-md bg-primary-container p-gutter-md sm:flex-row sm:items-center sm:justify-between sm:gap-gutter-md"
+      aria-label="Unlock every course"
+      className="flex items-center gap-3 bg-primary-container px-3 py-2.5 text-on-primary-container md:rounded-md md:px-gutter-md"
     >
-      <div className="min-w-0">
-        <h2 id="unlock-banner-title" className="font-title text-title-md text-on-primary-container">
-          All-Access Platform Pass
-        </h2>
-        <p className="font-body text-body-sm text-on-primary-container">
-          Your free account lets you browse every course &amp; material. Unlock full access with
-          a single platform fee of {formatInr(feePaise)}.
-        </p>
-      </div>
+      <Icon name="lock_open" />
+      <p className="min-w-0 flex-1 text-[13px] leading-5 tabular-nums md:text-[14px]">
+        Unlock every course for {formatInr(feePaise)}
+      </p>
       <ButtonLink href="/checkout" className="shrink-0">
-        Unlock All Materials
+        Unlock
       </ButtonLink>
     </section>
   );

@@ -1,38 +1,58 @@
-import { Icon } from "@/components/ui/Icon";
-import { Badge } from "@/components/ui/Badge";
+import { useId } from "react";
+import { PictureBadge } from "@/components/course/MediaRow";
+import { SaveButton } from "@/components/course/SaveButton";
+import { ProgressLine } from "@/components/ui/ProgressLine";
 import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
-import type { CourseSummary } from "@/lib/catalog";
-import { formatDuration, lessonCountLabel } from "@/lib/format";
+import type { DiscoverCourse } from "@/lib/catalog";
+import { courseHref } from "@/lib/course-entry";
+import { formatDuration, lessonsLabel } from "@/lib/format";
 
-/** Discover grid card. A lock marks courses the learner can't open yet. */
-export function CourseCard({ course, hasAccess }: { course: CourseSummary; hasAccess: boolean }) {
+/** Under a course's name: what a tap does if it is being watched, its topic and its length. */
+export function courseMeta(course: DiscoverCourse): string {
+  return [
+    course.resume && course.entry && `Continue lesson ${course.entry.number}`,
+    course.topic,
+    formatDuration(course.durationSeconds),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * A course on Discover. A tap anywhere opens its video; only the bookmark is
+ * its own button. The picture runs edge to edge on phones.
+ */
+export function CourseCard({ course }: { course: DiscoverCourse }) {
+  const id = useId();
   return (
-    <TapLink
-      href={`/courses/${course.slug}`}
-      className="group flex flex-col gap-gutter-sm"
-    >
-      <Thumbnail path={course.thumbnailPath} alt={course.title} className="rounded-md">
-        <span className="absolute bottom-2 right-2 rounded-sm bg-on-surface px-gutter-xs py-0.5 font-mono text-mono-sm tabular-nums text-surface">
-          {lessonCountLabel(course.lessonCount)}
-        </span>
+    <article className="relative">
+      <Thumbnail path={course.thumbnailPath} alt="" className="md:rounded-md">
+        <PictureBadge>{lessonsLabel(course.lessonCount)}</PictureBadge>
+        {course.resume && <ProgressLine percent={course.resume.percent} />}
       </Thumbnail>
-      <div className="flex items-start justify-between gap-gutter-sm">
+      <div className="flex items-start gap-3 px-3 pb-gutter-lg pt-3 md:px-gutter-xs md:pb-0">
         <div className="min-w-0 flex-1">
-          <h2 className="font-title text-title-md leading-snug text-on-surface group-hover:text-primary">
+          <h2 id={`${id}-title`} className="font-title text-title-md text-on-surface">
             {course.title}
           </h2>
-          <p className="mt-gutter-xs font-body text-body-sm tabular-nums text-on-surface-variant">
-            {course.topic} • {formatDuration(course.durationSeconds)}
+          <p
+            id={`${id}-meta`}
+            className="text-body-sm tabular-nums text-on-surface-variant md:text-[14px] md:leading-5"
+          >
+            {courseMeta(course)}
           </p>
         </div>
-        {!hasAccess && (
-          <Badge>
-            <Icon name="lock" className="text-label-md" />
-            Locked
-          </Badge>
-        )}
+        {/* Above the link that covers the card. */}
+        <div className="relative z-10 -mr-1.5 -mt-1.5 shrink-0">
+          <SaveButton variant="icon" courseId={course.id} title={course.title} initialSaved={course.saved} />
+        </div>
       </div>
-    </TapLink>
+      <TapLink
+        href={courseHref(course)}
+        aria-labelledby={`${id}-title ${id}-meta`}
+        className="absolute inset-0 md:rounded-md"
+      />
+    </article>
   );
 }

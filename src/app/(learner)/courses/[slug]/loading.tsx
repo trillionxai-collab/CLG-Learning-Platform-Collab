@@ -1,5 +1,5 @@
-import { CourseSkeleton } from "@/components/ui/Skeletons";
+import { WatchSkeleton } from "@/components/ui/Skeletons";
 
 export default function Loading() {
-  return <CourseSkeleton />;
+  return <WatchSkeleton />;
 }

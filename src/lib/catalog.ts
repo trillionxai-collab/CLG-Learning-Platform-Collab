@@ -1,10 +1,11 @@
 import "server-only";
+import { discoverOrder, type CourseEntry } from "@/lib/course-entry";
 import { numberLessons } from "@/lib/lesson-number";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
 
 /**
- * Reads for Discover and Course details. Run as the signed-in user (RLS), but
+ * Reads for Discover and the lesson page. Run as the signed-in user (RLS), but
  * every query also filters `status = 'published'` itself: admins can read
  * drafts, and they should see the learner view here.
  */
@@ -33,42 +34,63 @@ export type LessonItem = {
 
 export type CourseDetails = CourseSummary & { lessons: LessonItem[] };
 
-export type ContinueLearning = {
-  courseSlug: string;
-  courseTitle: string;
-  thumbnailPath: string | null;
-  lessonId: string;
-  lessonTitle: string;
-  /** 1-based position among the course's published lessons. */
-  lessonNumber: number;
-  lessonTotal: number;
-  percent: number;
-};
+export type DiscoverCourse = CourseSummary & CourseEntry & { saved: boolean };
 
-/** All published courses, in `sort_order`, with lesson count and total length. */
-export async function listPublishedCourses(): Promise<CourseSummary[]> {
+/**
+ * All published courses for Discover, each with the lesson a tap opens and
+ * whether the learner saved it. The course being watched comes first, the
+ * rest in `sort_order`.
+ */
+export async function getDiscoverCourses(viewer: { userId: string; hasAccess: boolean }): Promise<DiscoverCourse[]> {
   const supabase = await createServerClient();
-  const { data, error } = await supabase
-    .from("courses")
-    .select(
-      "id, slug, title, description, topic, thumbnail_path, lessons(duration_seconds, status)",
-    )
-    .eq("status", "published")
-    .eq("lessons.status", "published")
-    .order("sort_order")
-    .order("created_at");
-  if (error) throw new Error(`Could not load courses: ${error.message}`);
+  const [courses, progress, saved] = await Promise.all([
+    supabase
+      .from("courses")
+      .select(
+        `id, slug, title, description, topic, thumbnail_path,
+         lessons(id, position, duration_seconds, is_free_preview, status)`,
+      )
+      .eq("status", "published")
+      .eq("lessons.status", "published")
+      .order("sort_order")
+      .order("created_at"),
+    supabase
+      .from("lesson_progress")
+      .select("lesson_id, watched_until, completed_at, updated_at")
+      .eq("user_id", viewer.userId),
+    supabase.from("saved_items").select("course_id").eq("user_id", viewer.userId).not("course_id", "is", null),
+  ]);
+  if (courses.error) throw new Error(`Could not load courses: ${courses.error.message}`);
+  if (progress.error) throw new Error(`Could not load progress: ${progress.error.message}`);
+  if (saved.error) throw new Error(`Could not load saved items: ${saved.error.message}`);
 
-  return data.map((course) => ({
-    id: course.id,
-    slug: course.slug,
-    title: course.title,
-    description: course.description,
-    topic: course.topic,
-    thumbnailPath: course.thumbnail_path,
-    lessonCount: course.lessons.length,
-    durationSeconds: course.lessons.reduce((sum, l) => sum + l.duration_seconds, 0),
-  }));
+  const savedIds = new Set(saved.data.map((s) => s.course_id));
+  return discoverOrder(
+    courses.data.map((course) => ({
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      description: course.description,
+      topic: course.topic,
+      thumbnailPath: course.thumbnail_path,
+      lessonCount: course.lessons.length,
+      durationSeconds: course.lessons.reduce((sum, l) => sum + l.duration_seconds, 0),
+      saved: savedIds.has(course.id),
+      lessons: numberLessons(course.lessons).map((l) => ({
+        id: l.id,
+        number: l.number,
+        isFreePreview: l.is_free_preview,
+        durationSeconds: l.duration_seconds,
+      })),
+    })),
+    progress.data.map((p) => ({
+      lessonId: p.lesson_id,
+      watchedUntil: p.watched_until,
+      completed: p.completed_at !== null,
+      updatedAt: p.updated_at,
+    })),
+    viewer.hasAccess,
+  );
 }
 
 /** A published course with its published lessons by `position` (numbered 1, 2, 3...), or null. */
@@ -108,78 +130,6 @@ export async function getPublishedCourse(slug: string): Promise<CourseDetails | 
     durationSeconds: lessons.reduce((sum, l) => sum + l.durationSeconds, 0),
     lessons,
   };
-}
-
-/**
- * The lesson the learner touched last and has not finished, or null when
- * there is no progress. Both the lesson and its course must be published.
- */
-export async function getContinueLearning(userId: string): Promise<ContinueLearning | null> {
-  const supabase = await createServerClient();
-  const { data, error } = await supabase
-    .from("lesson_progress")
-    .select(
-      `watched_until,
-       lessons!inner(id, title, duration_seconds, course_id, status,
-         courses!inner(slug, title, thumbnail_path, status))`,
-    )
-    .eq("user_id", userId)
-    .is("completed_at", null)
-    .eq("lessons.status", "published")
-    .eq("lessons.courses.status", "published")
-    .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(`Could not load progress: ${error.message}`);
-  if (!data) return null;
-
-  const lesson = data.lessons;
-  const { data: siblings, error: siblingsError } = await supabase
-    .from("lessons")
-    .select("id")
-    .eq("course_id", lesson.course_id)
-    .eq("status", "published")
-    .order("position");
-  if (siblingsError) throw new Error(`Could not load lessons: ${siblingsError.message}`);
-
-  const index = siblings.findIndex((s) => s.id === lesson.id);
-  const percent =
-    lesson.duration_seconds > 0
-      ? Math.min(100, Math.round((data.watched_until / lesson.duration_seconds) * 100))
-      : 0;
-  return {
-    courseSlug: lesson.courses.slug,
-    courseTitle: lesson.courses.title,
-    thumbnailPath: lesson.courses.thumbnail_path,
-    lessonId: lesson.id,
-    lessonTitle: lesson.title,
-    lessonNumber: index + 1,
-    lessonTotal: siblings.length,
-    percent,
-  };
-}
-
-/**
- * Where "Continue" should go for a course: the first published lesson the
- * learner has not completed, or the first lesson when all are done.
- */
-export async function getResumeLessonId(
-  userId: string,
-  lessons: LessonItem[],
-): Promise<string | null> {
-  if (lessons.length === 0) return null;
-  const supabase = await createServerClient();
-  const { data, error } = await supabase
-    .from("lesson_progress")
-    .select("lesson_id, completed_at")
-    .eq("user_id", userId)
-    .in(
-      "lesson_id",
-      lessons.map((l) => l.id),
-    );
-  if (error) throw new Error(`Could not load progress: ${error.message}`);
-  const done = new Set(data.filter((p) => p.completed_at).map((p) => p.lesson_id));
-  return (lessons.find((l) => !done.has(l.id)) ?? lessons[0]).id;
 }
 
 /**

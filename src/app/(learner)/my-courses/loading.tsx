@@ -1,5 +1,5 @@
-import { CardGridSkeleton } from "@/components/ui/Skeletons";
+import { RowsSkeleton } from "@/components/ui/Skeletons";
 
 export default function Loading() {
-  return <CardGridSkeleton page="my-courses" title />;
+  return <RowsSkeleton page="my-courses" />;
 }
