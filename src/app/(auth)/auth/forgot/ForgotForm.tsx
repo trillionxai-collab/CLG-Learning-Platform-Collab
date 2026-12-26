@@ -3,20 +3,9 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { setNewPassword, startPasswordReset, verifyResetOtp } from "../../actions";
 import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
-import {
-  AuthCard,
-  AuthHeader,
-  BackToSignIn,
-  FormError,
-  PasswordInput,
-  PrimaryButton,
-  SuccessBanner,
-  codeInputClass,
-  inputClass,
-  labelClass,
-  passwordProblem,
-  useResendTimer,
-} from "@/components/auth/ui";
+import { AuthCard, AuthScene } from "@/components/auth/AuthScene";
+import { Field, PasswordField, SubmitButton, codePillClass, pillClass, resendClass } from "@/components/auth/pill";
+import { BackToSignIn, FormError, SuccessBanner, passwordProblem, useResendTimer } from "@/components/auth/ui";
 
 type Step = "account" | "code" | "password";
 
@@ -69,133 +58,116 @@ export function ForgotForm() {
   }
 
   return (
-    <>
-      <AuthCard>
-        <AuthHeader
-          icon="lock_reset"
-          title="Reset password"
-          subtitle="Get a code on your verified email or on WhatsApp to set a new password."
-        />
+    <AuthScene>
+      <main className="relative z-10 mx-auto flex w-full max-w-[420px] flex-1 flex-col gap-6 lg:my-auto lg:max-w-[440px] lg:flex-none">
+        <AuthCard>
+          <h1 className="text-[28px] font-bold leading-[1.1] tracking-tight text-[#1e2e27]">Reset password</h1>
+          <p className="mb-6 mt-2 text-[13px] font-medium leading-[1.45] text-[#3b4b43] lg:text-[14px]">
+            Get a code on your verified email or on WhatsApp to set a new password.
+          </p>
 
-        {step === "account" && (
-          <form onSubmit={sendCode} className="flex flex-col gap-gutter-md">
-            <div className="flex flex-col gap-gutter-xs">
-              <label htmlFor="fp-account" className={labelClass}>
-                Registered Email or Mobile Number
-              </label>
-              <input
-                id="fp-account"
-                type="text"
-                autoComplete="username"
-                required
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="you@example.com or 98765 43210"
-                className={inputClass}
-              />
-            </div>
-            <TurnstileField {...captcha.field} />
-            <FormError message={error} />
-            <PrimaryButton type="submit" disabled={pending || !captcha.ready}>
-              Send Code
-            </PrimaryButton>
-          </form>
-        )}
+          {step === "account" && (
+            <form onSubmit={sendCode} className="flex flex-col gap-5">
+              <Field htmlFor="fp-account" icon="mail" label="Registered Email or Mobile Number">
+                <input
+                  id="fp-account"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="you@example.com or 98765 43210"
+                  className={pillClass}
+                />
+              </Field>
+              <TurnstileField {...captcha.field} />
+              <FormError message={error} />
+              <SubmitButton pending={pending || !captcha.ready}>Send Code</SubmitButton>
+            </form>
+          )}
 
-        {step === "code" && (
-          <form onSubmit={verifyCode} className="flex flex-col gap-gutter-md">
-            <div className="flex items-center justify-between rounded-md bg-surface-container-low p-gutter-sm">
-              <span className="truncate font-body text-body-sm text-on-surface-variant">
-                {byEmail ? `Code sent to ${identifier}` : `Code sent on WhatsApp to ${identifier}`}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setCode("");
-                  setError(null);
-                  setStep("account");
-                }}
-                className="shrink-0 font-label text-label-md text-primary"
-              >
-                Change
-              </button>
-            </div>
-            <div className="flex flex-col gap-gutter-xs">
-              <label htmlFor="fp-otp" className={labelClass}>
-                Enter {byEmail ? 6 : 4}-digit code
-              </label>
-              <input
-                id="fp-otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={byEmail ? 6 : 4}
-                required
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                placeholder={byEmail ? "• • • • • •" : "• • • •"}
-                className={codeInputClass}
-              />
-              <div className="flex items-center justify-between pt-gutter-xs">
-                <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
-                  {timer.left > 0 ? `Resend in ${timer.clock}` : "Didn't get the code?"}
+          {step === "code" && (
+            <form onSubmit={verifyCode} className="flex flex-col gap-5">
+              <div className="flex items-center justify-between gap-3 rounded-full bg-cream-track px-4 py-2.5">
+                <span className="truncate text-[12px] text-ink/80">
+                  {byEmail ? `Code sent to ${identifier}` : `Code sent on WhatsApp to ${identifier}`}
                 </span>
                 <button
                   type="button"
-                  onClick={() => sendCode()}
-                  disabled={timer.left > 0 || pending || !captcha.ready}
-                  className="font-label text-label-md text-primary disabled:text-on-surface-variant"
+                  onClick={() => {
+                    setCode("");
+                    setError(null);
+                    setStep("account");
+                  }}
+                  className={resendClass}
                 >
-                  Resend Code
+                  Change
                 </button>
               </div>
-            </div>
-            {/* Only once a resend is offered: a new code needs a new check. */}
-            {timer.left === 0 && <TurnstileField {...captcha.field} />}
-            <FormError message={error} />
-            <PrimaryButton type="submit" disabled={pending}>
-              Verify Code
-            </PrimaryButton>
-          </form>
-        )}
+              <Field htmlFor="fp-otp" icon="password" label={`Enter ${byEmail ? 6 : 4}-digit code`}>
+                <input
+                  id="fp-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={byEmail ? 6 : 4}
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  placeholder={byEmail ? "• • • • • •" : "• • • •"}
+                  className={codePillClass}
+                />
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <span className="text-[11.5px] leading-snug tabular-nums text-ink/70">
+                    {timer.left > 0 ? `Resend in ${timer.clock}` : "Didn't get the code?"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => sendCode()}
+                    disabled={timer.left > 0 || pending || !captcha.ready}
+                    className={resendClass}
+                  >
+                    Resend Code
+                  </button>
+                </div>
+              </Field>
+              {/* Only once a resend is offered: a new code needs a new check. */}
+              {timer.left === 0 && <TurnstileField {...captcha.field} />}
+              <FormError message={error} />
+              <SubmitButton pending={pending}>Verify Code</SubmitButton>
+            </form>
+          )}
 
-        {step === "password" && (
-          <form onSubmit={resetPassword} className="flex flex-col gap-gutter-md">
-            <SuccessBanner>Code verified</SuccessBanner>
-            <div className="flex flex-col gap-gutter-xs">
-              <label htmlFor="fp-new-pw" className={labelClass}>
-                New Password
-              </label>
-              <PasswordInput
-                id="fp-new-pw"
-                autoComplete="new-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-              />
-            </div>
-            <div className="flex flex-col gap-gutter-xs">
-              <label htmlFor="fp-confirm-pw" className={labelClass}>
-                Confirm New Password
-              </label>
-              <PasswordInput
-                id="fp-confirm-pw"
-                autoComplete="new-password"
-                required
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                placeholder="Re-enter new password"
-              />
-            </div>
-            <FormError message={error} />
-            <PrimaryButton type="submit" disabled={pending}>
-              Reset Password
-            </PrimaryButton>
-          </form>
-        )}
-      </AuthCard>
-      <BackToSignIn />
-    </>
+          {step === "password" && (
+            <form onSubmit={resetPassword} className="flex flex-col gap-5">
+              <SuccessBanner>Code verified</SuccessBanner>
+              <Field htmlFor="fp-new-pw" icon="lock" label="New Password">
+                <PasswordField
+                  id="fp-new-pw"
+                  autoComplete="new-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                />
+              </Field>
+              <Field htmlFor="fp-confirm-pw" icon="lock" label="Confirm New Password">
+                <PasswordField
+                  id="fp-confirm-pw"
+                  autoComplete="new-password"
+                  required
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  placeholder="Re-enter new password"
+                />
+              </Field>
+              <FormError message={error} />
+              <SubmitButton pending={pending}>Reset Password</SubmitButton>
+            </form>
+          )}
+        </AuthCard>
+        <BackToSignIn />
+      </main>
+    </AuthScene>
   );
 }

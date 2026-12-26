@@ -3,17 +3,8 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { completeSignup, resendPhoneCode, startSignup } from "../actions";
 import { TurnstileField, useCaptcha } from "@/components/auth/TurnstileField";
-import {
-  FormError,
-  PasswordInput,
-  PrimaryButton,
-  bareInputClass,
-  codeInputClass,
-  inputClass,
-  inputGroupClass,
-  labelClass,
-  useResendTimer,
-} from "@/components/auth/ui";
+import { Field, PasswordField, SubmitButton, codePillClass, hintClass, pillClass, resendClass } from "@/components/auth/pill";
+import { FormError, useResendTimer } from "@/components/auth/ui";
 import { formatIndianMobile, normalizeIndianMobile } from "@/lib/phone";
 
 /** The server waits 60 s between WhatsApp codes. */
@@ -101,11 +92,8 @@ export function SignUpForm() {
     step === "details" ? "Continue" : step === "mobile" ? "Send Verification" : "Verify & Create Account";
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-gutter-md">
-      <div className="flex flex-col gap-gutter-xs">
-        <label htmlFor="signup-name" className={labelClass}>
-          Full Name
-        </label>
+    <form onSubmit={submit} className="flex flex-col gap-5">
+      <Field htmlFor="signup-name" icon="person" label="Full Name">
         <input
           id="signup-name"
           type="text"
@@ -114,14 +102,11 @@ export function SignUpForm() {
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
           placeholder="Anjali Sharma"
-          className={inputClass}
+          className={pillClass}
         />
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-gutter-xs">
-        <label htmlFor="signup-email" className={labelClass}>
-          Email Address
-        </label>
+      <Field htmlFor="signup-email" icon="mail" label="Email Address">
         <input
           id="signup-email"
           type="email"
@@ -130,18 +115,15 @@ export function SignUpForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className={inputClass}
+          className={pillClass}
         />
-        <p className="font-body text-body-sm text-on-surface-variant">
+        <p className={hintClass}>
           You can verify your email later in your profile.
         </p>
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-gutter-xs">
-        <label htmlFor="signup-password" className={labelClass}>
-          Password
-        </label>
-        <PasswordInput
+      <Field htmlFor="signup-password" icon="lock" label="Password">
+        <PasswordField
           id="signup-password"
           autoComplete="new-password"
           required
@@ -149,15 +131,12 @@ export function SignUpForm() {
           onChange={(e) => setPassword(e.target.value)}
           placeholder="At least 8 characters"
         />
-      </div>
+      </Field>
 
       {step !== "details" && (
-        <div className="flex flex-col gap-gutter-xs">
-          <label htmlFor="signup-phone" className={labelClass}>
-            Mobile Number
-          </label>
-          <div className={inputGroupClass}>
-            <span className="border-r border-outline-variant px-gutter-md py-gutter-sm font-body text-body-md text-on-surface-variant tabular-nums">
+        <Field htmlFor="signup-phone" icon="smartphone" label="Mobile Number">
+          <div className="relative">
+            <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[13.5px] tabular-nums text-ink/70 lg:text-[14px]">
               +91
             </span>
             <input
@@ -168,22 +147,19 @@ export function SignUpForm() {
               value={phone}
               onChange={(e) => changePhone(e.target.value)}
               placeholder="98765 43210"
-              className={`${bareInputClass} tabular-nums`}
+              className={`${pillClass} pl-13 tabular-nums`}
             />
           </div>
           {step === "mobile" && (
-            <p className="font-body text-body-sm text-on-surface-variant">
+            <p className={hintClass}>
               We&apos;ll send a 4-digit code on WhatsApp to confirm your number.
             </p>
           )}
-        </div>
+        </Field>
       )}
 
       {step === "code" && (
-        <div className="flex flex-col gap-gutter-xs">
-          <label htmlFor="signup-code" className={labelClass}>
-            WhatsApp Verification Code
-          </label>
+        <Field htmlFor="signup-code" icon="sms" label="WhatsApp Verification Code">
           <input
             id="signup-code"
             type="text"
@@ -194,10 +170,10 @@ export function SignUpForm() {
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
             placeholder="• • • •"
-            className={codeInputClass}
+            className={codePillClass}
           />
-          <div className="flex items-center justify-between pt-0.5">
-            <span className="font-body text-body-sm text-on-surface-variant tabular-nums">
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <span className="text-[11.5px] leading-snug tabular-nums text-ink/70">
               {timer.left > 0
                 ? `${notice ?? `WhatsApp to ${shownPhone}`} • Resend in ${timer.clock}`
                 : "Didn't get the code?"}
@@ -206,12 +182,12 @@ export function SignUpForm() {
               type="button"
               onClick={resend}
               disabled={timer.left > 0 || pending}
-              className="font-label text-label-md text-primary hover:underline disabled:text-on-surface-variant disabled:no-underline"
+              className={resendClass}
             >
               Resend Code
             </button>
           </div>
-        </div>
+        </Field>
       )}
 
       {step === "mobile" && <TurnstileField {...captcha.field} />}
@@ -219,9 +195,7 @@ export function SignUpForm() {
       <FormError message={error} />
       {step === "code" && notice === WHATSAPP_FAILED && <FormError message={notice} />}
 
-      <PrimaryButton type="submit" disabled={pending || (step === "mobile" && !captcha.ready)} className="mt-gutter-xs">
-        {buttonLabel}
-      </PrimaryButton>
+      <SubmitButton pending={pending || (step === "mobile" && !captcha.ready)}>{buttonLabel}</SubmitButton>
     </form>
   );
 }

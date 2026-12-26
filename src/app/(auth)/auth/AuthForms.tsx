@@ -2,20 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Plus_Jakarta_Sans } from "next/font/google";
-import { useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { signIn } from "../actions";
 import { SignUpForm } from "./SignUpForm";
+import { AuthCard, AuthScene } from "@/components/auth/AuthScene";
+import { Field, PasswordField, SubmitButton, hintClass, pillClass } from "@/components/auth/pill";
 import { FormError, Icon } from "@/components/auth/ui";
 
-const jakarta = Plus_Jakarta_Sans({ weight: ["400", "500", "600", "700", "800"], subsets: ["latin"] });
-
 type Tab = "signin" | "signup";
-
-const labelClass = "text-[13px] font-bold text-ink lg:text-[13.5px]";
-const pillClass =
-  "w-full rounded-full border-[1.25px] border-[#d5d0c1] bg-white/70 px-4 py-3 text-[13.5px] text-ink outline-none placeholder:text-[#8c8a80] focus:border-forest focus:ring-2 focus:ring-forest/15 lg:text-[14px]";
-const hintClass = "mt-2 text-[11.5px] leading-snug text-ink/70";
 
 /** 0a. Sign In / Sign Up (Stitch "Sign In Variant B"): one layout, two columns from lg up. */
 export function AuthForms({
@@ -28,37 +22,14 @@ export function AuthForms({
   const [tab, setTab] = useState<Tab>(initialTab);
 
   return (
-    <div
-      className={`${jakarta.className} relative flex min-h-screen w-full flex-col overflow-hidden bg-cream px-5 pb-8 pt-6 text-ink lg:px-12 lg:pt-10`}
-    >
-      <Image
-        src="/auth/bottom.png"
-        alt=""
-        width={837}
-        height={274}
-        aria-hidden="true"
-        loading="eager"
-        className="pointer-events-none absolute bottom-0 left-0 z-0 h-auto w-full select-none lg:h-[240px] lg:object-cover lg:object-top"
-      />
-
-      <header className="relative z-10 mb-5 mt-2 flex justify-center lg:mb-6 lg:mt-0">
-        <Image
-          src="/logo-square.svg"
-          alt="Cannalogic"
-          width={617}
-          height={400}
-          priority
-          className="h-auto w-32 lg:w-40"
-        />
-      </header>
-
+    <AuthScene>
       <main className="relative z-10 mx-auto flex w-full max-w-[420px] flex-1 flex-col lg:my-auto lg:grid lg:max-w-[1040px] lg:flex-none lg:grid-cols-2 lg:items-center lg:gap-12">
         <div className="mb-6 flex flex-col gap-4 lg:mb-0 lg:gap-7">
           <Hero />
           <GuideVideo embedUrl={guideEmbedUrl} />
         </div>
 
-        <div className="w-full lg:max-w-[440px] lg:justify-self-end lg:rounded-3xl lg:border lg:border-cream-line lg:bg-cream-card/95 lg:p-8 lg:shadow-[0_12px_36px_rgba(11,59,48,0.08)]">
+        <AuthCard className="lg:justify-self-end">
           <div
             role="tablist"
             aria-label="Authentication mode"
@@ -87,31 +58,9 @@ export function AuthForms({
           </div>
 
           {tab === "signin" ? <SignInPanel /> : <SignUpForm />}
-
-          <p className="mt-6 hidden border-t border-cream-line pt-4 text-center text-[11.5px] leading-snug text-[#3d4b44] lg:block">
-            <LegalText />
-          </p>
-        </div>
+        </AuthCard>
       </main>
-
-      <footer className="relative z-10 mt-6 flex items-center gap-3 pb-1 pt-2 lg:hidden">
-        <span className="h-px flex-1 bg-[#d5d0c3]" />
-        <p className="text-center text-[11px] leading-snug text-[#3d4b44]">
-          <LegalText />
-        </p>
-        <span className="h-px flex-1 bg-[#d5d0c3]" />
-      </footer>
-    </div>
-  );
-}
-
-function LegalText() {
-  return (
-    <>
-      By continuing, you agree to Cannalogic&apos;s{" "}
-      <Link href="/terms" className="font-semibold text-forest underline">Terms</Link> &amp;{" "}
-      <Link href="/privacy" className="font-semibold text-forest underline">Privacy Policy</Link>.
-    </>
+    </AuthScene>
   );
 }
 
@@ -209,53 +158,6 @@ function GuideVideo({ embedUrl }: { embedUrl: string | null }) {
         </div>
       </div>
     </section>
-  );
-}
-
-function Field({ htmlFor, icon, label, aside, children }: { htmlFor: string; icon: string; label: string; aside?: ReactNode; children: ReactNode }) {
-  return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Icon name={icon} filled className="text-[18px] text-forest" />
-          <label htmlFor={htmlFor} className={labelClass}>
-            {label}
-          </label>
-        </div>
-        {aside}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function PasswordField(props: Omit<ComponentProps<"input">, "type">) {
-  const [visible, setVisible] = useState(false);
-  return (
-    <div className="relative">
-      <input {...props} type={visible ? "text" : "password"} className={`${pillClass} pr-11`} />
-      <button
-        type="button"
-        onClick={() => setVisible((v) => !v)}
-        aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink hover:text-forest"
-      >
-        <Icon name={visible ? "visibility_off" : "visibility"} className="text-[20px]" />
-      </button>
-    </div>
-  );
-}
-
-function SubmitButton({ pending, children }: { pending: boolean; children: ReactNode }) {
-  return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-full border-2 border-forest bg-cream px-6 py-3 text-[15px] font-bold text-forest transition-colors duration-150 hover:bg-forest/5 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      <span>{children}</span>
-      <Icon name="arrow_forward" className="text-[18px]" />
-    </button>
   );
 }
 
