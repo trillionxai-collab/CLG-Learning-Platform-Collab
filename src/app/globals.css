@@ -169,6 +169,18 @@ body {
   }
 }
 
+/* Panels under the video slide up on phones. */
+@media (prefers-reduced-motion: no-preference) and (width < 64rem) {
+  .sheet-in {
+    animation: sheet-in 200ms var(--ease-surface-enter);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
 /* Material Symbols Outlined (loaded via <link> in layout.tsx) */
 .material-symbols-outlined {
   font-family: "Material Symbols Outlined";
