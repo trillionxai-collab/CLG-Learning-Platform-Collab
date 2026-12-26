@@ -90,6 +90,7 @@ describe("video length and state note", () => {
     expect(videoStateNote(0, { state: "processing", percent: 45 })).toBe("Processing 45%");
     expect(videoStateNote(0, { state: "failed" })).toBe("Processing failed: replace the video");
     expect(videoStateNote(0, { state: "missing" })).toBe("No video file yet");
+    expect(videoStateNote(0, { state: "checking" })).toBe("Checking the video…");
     expect(videoStateNote(0, { state: "unknown" })).toBe("Could not check the video");
   });
 });

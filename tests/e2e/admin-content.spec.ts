@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient, createTestUser, deleteUsersByEmail, grantAccess, revokeAccess } from "../helpers/db";
+import { expectNotFound } from "../helpers/not-found";
+import { openPage } from "../helpers/open-page";
 
 /**
  * Admin content: library (AD2), course videos (AD2d), upload video (AD2b) and
@@ -191,7 +193,7 @@ test("a course starts as a draft the learner cannot see, and publishing shows it
 
   await learnerPage.goto("/");
   await expect(learnerPage.getByText(COURSE)).toHaveCount(0);
-  expect((await learnerPage.goto(`/courses/${courseSlug}`))?.status()).toBe(404);
+  await expectNotFound(learnerPage, `/courses/${courseSlug}`, [COURSE]);
 
   // Publish from the Courses tab.
   await page.goto("/admin/content?tab=courses");
@@ -243,7 +245,7 @@ test("a second course with the same title gets a unique slug", async ({ page }) 
 
 test("the course thumbnail is cropped to 16:9 and shown on Discover", async ({ page }) => {
   await signIn(page, ADMIN);
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await page.getByRole("button", { name: "Edit Course" }).click();
   const form = page.getByRole("dialog", { name: "Edit Course" });
   await form.getByLabel("Thumbnail").setInputFiles(fixture("wide.png"));
@@ -269,7 +271,7 @@ test("upload video page matches AD2b", async ({ page }) => {
   await signIn(page, ADMIN);
   await fakeBunnyTus(page);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto(`/admin/content/courses/${courseId}/lessons/new`);
+  await openPage(page, `/admin/content/courses/${courseId}/lessons/new`);
   await expect(page.getByRole("heading", { name: "Upload Video & Resource" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save as Unpublished" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Publish Video" })).toBeInViewport();
@@ -303,7 +305,7 @@ test("the course can be switched on the upload page until the upload starts", as
 
   await signIn(page, ADMIN);
   await fakeBunnyTus(page);
-  await page.goto(`/admin/content/courses/${courseId}/lessons/new`);
+  await openPage(page, `/admin/content/courses/${courseId}/lessons/new`);
   const select = page.getByLabel("Topic / Course");
   await select.selectOption({ label: other });
   await uploadVideo(page, "Switched Course");
@@ -324,10 +326,46 @@ test("the course can be switched on the upload page until the upload starts", as
   await db().from("courses").delete().eq("id", course.id);
 });
 
+test("the lists show at once while Bunny is slow, and a silent Bunny does not break them", async ({ page }) => {
+  // A lesson whose video Bunny still has, and answers for late.
+  const created = await fetch("http://127.0.0.1:4011/library/local/videos", {
+    method: "POST",
+    headers: { AccessKey: "test" },
+    body: JSON.stringify({ title: "Slow Video" }),
+  });
+  const { guid } = await created.json();
+  const answer = (delayMs: number) =>
+    fetch(`${BUNNY_CONTROL}/${guid}`, { method: "POST", body: JSON.stringify({ encodeProgress: 45, delayMs }) });
+  const { data: course, error } = await db()
+    .from("courses")
+    .insert({ slug: `test-course-slow-${randomUUID().slice(0, 8)}`, title: `${COURSE} Slow`, topic: "Test Topic", status: "draft" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  await db().from("lessons").insert({ course_id: course.id, position: 1, title: "Slow Video", bunny_video_id: guid });
+
+  await signIn(page, ADMIN);
+  for (const [path, row] of [
+    ["/admin/content", page.getByRole("row").filter({ hasText: "Slow Video" })],
+    [`/admin/content/courses/${course.id}`, page.getByRole("listitem").filter({ hasText: "Slow Video" })],
+  ] as const) {
+    await answer(3000);
+    await page.goto(path, { waitUntil: "commit" });
+    await expect(row).toContainText("Checking the video…");
+    await expect(row).toContainText("Processing 45%");
+
+    await answer(60_000);
+    await page.goto(path, { waitUntil: "commit" });
+    await expect(row).toContainText("Could not check the video", { timeout: 9000 });
+  }
+
+  await db().from("courses").delete().eq("id", course.id);
+});
+
 test("publishing waits for Bunny to finish encoding, then shows the duration", async ({ page }) => {
   await signIn(page, ADMIN);
   const tus = await fakeBunnyTus(page);
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await page.getByRole("link", { name: "Add Video" }).click();
   await expect(page.getByRole("heading", { name: "Upload Video" })).toBeVisible();
 
@@ -365,7 +403,7 @@ test("publishing waits for Bunny to finish encoding, then shows the duration", a
 test("a dropped connection during a video upload resumes", async ({ page }) => {
   await signIn(page, ADMIN);
   const tus = await fakeBunnyTus(page, { dropFirstPatch: true });
-  await page.goto(`/admin/content/courses/${courseId}/lessons/new`);
+  await openPage(page, `/admin/content/courses/${courseId}/lessons/new`);
   await uploadVideo(page, "Level 2");
   expect(tus.creations).toHaveLength(1); // one upload, continued
   expect(tus.patches).toBeGreaterThanOrEqual(2); // dropped once, then sent
@@ -388,7 +426,7 @@ test("a dropped connection during a video upload resumes", async ({ page }) => {
 
 test("marking lesson 2 as the free preview clears lesson 1", async ({ page }) => {
   await signIn(page, ADMIN);
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   const one = page.getByRole("listitem").filter({ hasText: "Level 1" });
   const two = page.getByRole("listitem").filter({ hasText: "Level 2" });
   await expect(one).toContainText("Free Preview Active");
@@ -410,7 +448,7 @@ test("marking lesson 2 as the free preview clears lesson 1", async ({ page }) =>
 
 test("reordering lessons changes the order the learner sees", async ({ page }) => {
   await signIn(page, ADMIN);
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await page.getByRole("button", { name: "Move Level 2 up" }).click();
   await page.getByRole("button", { name: "Save Changes" }).click();
   await expect(page.getByText("Order saved")).toBeVisible();
@@ -427,7 +465,7 @@ test("reordering lessons changes the order the learner sees", async ({ page }) =
 test("course page matches AD2d", async ({ page }) => {
   await signIn(page, ADMIN);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await expect(page.getByRole("heading", { name: "Manage Course Videos" })).toBeVisible();
 
   // The order is saved from the header.
@@ -530,7 +568,7 @@ test("a video row names its resources and each opens its Edit page", async ({ pa
   if (error) throw error;
   try {
     await signIn(page, ADMIN);
-    await page.goto(`/admin/content/courses/${courseId}`);
+    await openPage(page, `/admin/content/courses/${courseId}`);
     const row = page.getByRole("listitem").filter({ hasText: "Level 1" });
     // Two by name and type (A to Z), the rest as "+1 more"; no "PDF" guess for a .png.
     await expect(row).toContainText("Breathing Sheet(Worksheet)");
@@ -550,7 +588,7 @@ test("a 20 MB PDF goes through the resumable upload and shows too", async ({ pag
   await signIn(page, ADMIN);
   const resumable = page.waitForRequest((r) => r.url().includes("/storage/v1/upload/resumable"));
 
-  await page.goto("/admin/content/resources/new");
+  await openPage(page, "/admin/content/resources/new");
   await page.getByLabel("Resource Title").fill("Big Guide");
   await page.getByLabel("Assign to Topic / Course").selectOption({ label: COURSE });
   await page.getByLabel("Resource file").setInputFiles({
@@ -591,7 +629,7 @@ test("a file over 1 GB is rejected in the browser", async ({ page }) => {
     if (r.url().includes("/storage/v1/") && r.method() !== "GET") storage.push(r.url());
   });
 
-  await page.goto("/admin/content/resources/new");
+  await openPage(page, "/admin/content/resources/new");
   await page.getByLabel("Resource file").setInputFiles({ name: "huge.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") });
   await expect(page.getByText("File must be 1 GB or smaller")).toBeVisible();
   await expect(page.getByText("Upload complete")).toHaveCount(0);
@@ -602,7 +640,7 @@ test("a lesson's video file can be replaced from the course page", async ({ page
   await signIn(page, ADMIN);
   const tus = await fakeBunnyTus(page);
   const before = await lessonByTitle("Level 1");
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await page.getByRole("button", { name: "Edit Level 1" }).click();
   const videoFile = page.getByRole("group", { name: "Video file" });
   await expect(videoFile).toContainText("Video ready • 12:45");
@@ -643,7 +681,7 @@ test("a lesson's video file can be replaced from the course page", async ({ page
 
 test("Save Video keeps the status and the row switch publishes and unpublishes", async ({ page }) => {
   await signIn(page, ADMIN);
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   const row = page.getByRole("listitem").filter({ hasText: "Level 1" });
   const toggle = row.getByRole("switch", { name: "Publish Level 1" });
   await expect(toggle).toBeChecked();
@@ -680,7 +718,7 @@ test("a saved video can be moved to another course from Edit Video", async ({ pa
   if (lesson.error) throw lesson.error;
 
   await signIn(page, ADMIN);
-  await page.goto(`/admin/content/courses/${courseId}?edit=${lesson.data.id}`);
+  await openPage(page, `/admin/content/courses/${courseId}?edit=${lesson.data.id}`);
   await page.getByLabel("Topic / Course").selectOption({ label: target });
   await expect(page.getByText(`Saving moves this video to the end of ${target}, with its attached resources.`)).toBeVisible();
   await page.getByRole("button", { name: "Save Video" }).click();
@@ -689,7 +727,7 @@ test("a saved video can be moved to another course from Edit Video", async ({ pa
   await expect(page.getByRole("listitem").filter({ hasText: "Mover" })).toBeVisible();
   const { data: moved } = await db().from("lessons").select("course_id, position").eq("id", lesson.data.id).single();
   expect(moved).toEqual({ course_id: course.data.id, position: 1 });
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await expect(page.getByRole("listitem").filter({ hasText: "Mover" })).toHaveCount(0);
   await db().from("courses").delete().eq("id", course.data.id);
 });
@@ -698,7 +736,7 @@ test("an admin can play a video from the course page and the Videos tab", async 
   await signIn(page, ADMIN);
   await stubPlayer(page);
   const lesson = await lessonByTitle("Level 1");
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await page.getByRole("button", { name: "Play Level 1", exact: true }).click();
   const player = page.getByRole("dialog", { name: "Level 1" });
   await expect(player.locator("iframe")).toHaveAttribute(
@@ -718,7 +756,7 @@ test("deleting a lesson deletes its Bunny video and the row", async ({ page }) =
   const lesson = await lessonByTitle("Level 2");
   expect((await bunnyState(lesson.bunny_video_id)).exists).toBe(true);
 
-  await page.goto(`/admin/content/courses/${courseId}`);
+  await openPage(page, `/admin/content/courses/${courseId}`);
   await page.getByRole("button", { name: "Delete Level 2" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete video" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "Level 2" })).toHaveCount(0);
@@ -755,7 +793,7 @@ test("an Unpublished course can be deleted with its Bunny videos and certificate
   });
 
   await signIn(page, ADMIN);
-  await page.goto(`/admin/content/courses/${course!.id}`);
+  await openPage(page, `/admin/content/courses/${course!.id}`);
   const visibility = page.getByRole("region", { name: "Course visibility" });
   await expect(visibility).toContainText("Learners can see this course");
   await expect(visibility.getByRole("button", { name: "Delete Course" })).toHaveCount(0);

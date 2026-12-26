@@ -7,6 +7,7 @@ const ICONS: Record<VideoState["state"], string> = {
   failed: "error",
   missing: "upload_file",
   unknown: "help",
+  checking: "hourglass_top",
 };
 
 /** "Processing 45%", "No video file yet"... under an admin video's title; nothing once it is ready. */

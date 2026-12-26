@@ -70,6 +70,7 @@ export default defineConfig({
       env: {
         RAZORPAY_API_BASE: `http://127.0.0.1:${RAZORPAY_MOCK_PORT}/v1`,
         BUNNY_API_BASE: `http://127.0.0.1:${BUNNY_MOCK_PORT}`,
+        BUNNY_LIBRARY_ID: "local",
         WHATSAPP_OTP_WEBHOOK_URL: `http://127.0.0.1:${WHATSAPP_MOCK_PORT}/webhook/sent-otp`,
         WHATSAPP_OTP_WEBHOOK_SECRET: "",
         PHONE_CODE_SECRET: "e2e-phone-code-secret",

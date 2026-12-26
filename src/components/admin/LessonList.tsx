@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteLesson, saveLesson, setFreePreview, setPublished } from "@/app/admin/actions";
@@ -12,9 +11,11 @@ import { LessonVideoFile } from "@/components/admin/LessonVideoFile";
 import { PublishToggle } from "@/components/admin/PublishToggle";
 import { VideoPreviewButton } from "@/components/admin/VideoPreviewButton";
 import { VideoStateNote } from "@/components/admin/VideoStateNote";
+import { WithVideoState } from "@/components/admin/WithVideoState";
 import { isStale, useDraft } from "@/components/admin/useDraft";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import type { AdminLesson } from "@/lib/admin-content";
 import { videoLength } from "@/lib/content-utils";
@@ -294,7 +295,6 @@ export function LessonList({
         <ol aria-label="Course videos" className="flex flex-col gap-gutter-sm">
           {ordered.map((lesson, index) => {
             const views = `${number.format(lesson.views)} ${lesson.views === 1 ? "view" : "views"}`;
-            const length = videoLength(lesson.durationSeconds, lesson.video);
             return (
               <li
                 key={lesson.id}
@@ -326,12 +326,21 @@ export function LessonList({
                     {index + 1}
                   </span>
                   <Thumbnail path={lesson.thumbnail?.path ?? null} alt="" className="w-24 shrink-0 rounded-sm md:w-28">
-                    <VideoPreviewButton lessonId={lesson.id} title={lesson.title} ready={length !== null} />
-                    {length !== null && (
-                      <span className="pointer-events-none absolute bottom-1 right-1 rounded-sm bg-on-surface/80 px-1 font-mono text-mono-sm tabular-nums text-surface">
-                        {formatClock(length)}
-                      </span>
-                    )}
+                    <WithVideoState video={lesson.video}>
+                      {(video) => {
+                        const length = videoLength(lesson.durationSeconds, video);
+                        return (
+                          <>
+                            <VideoPreviewButton lessonId={lesson.id} title={lesson.title} ready={length !== null} />
+                            {length !== null && (
+                              <span className="pointer-events-none absolute bottom-1 right-1 rounded-sm bg-on-surface/80 px-1 font-mono text-mono-sm tabular-nums text-surface">
+                                {formatClock(length)}
+                              </span>
+                            )}
+                          </>
+                        );
+                      }}
+                    </WithVideoState>
                   </Thumbnail>
                   <div className="min-w-0 flex-1 basis-40">
                     <p className="line-clamp-2 font-title text-title-sm text-on-surface">{lesson.title}</p>
@@ -340,7 +349,9 @@ export function LessonList({
                         Free Preview
                       </span>
                     )}
-                    <VideoStateNote durationSeconds={lesson.durationSeconds} video={lesson.video} />
+                    <WithVideoState video={lesson.video}>
+                      {(video) => <VideoStateNote durationSeconds={lesson.durationSeconds} video={video} />}
+                    </WithVideoState>
                     <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
                       {views} • <LessonResources resources={lesson.resources} returnTo={coursePage} moreHref="#resources" />
                     </p>
@@ -361,14 +372,14 @@ export function LessonList({
                     >
                       {lesson.isFreePreview ? "Free Preview Active" : "Set as Free Preview"}
                     </button>
-                    <Link
+                    <TapLink
                       href={`/admin/content/resources/new?courseId=${courseId}&lessonId=${lesson.id}&returnTo=${encodeURIComponent(coursePage)}`}
                       aria-label={`Add resource to ${lesson.title}`}
                       title="Add resource"
                       className={rowAction}
                     >
                       <Icon name="note_add" className="text-title-md" />
-                    </Link>
+                    </TapLink>
                     <button
                       type="button"
                       aria-label={`Edit ${lesson.title}`}

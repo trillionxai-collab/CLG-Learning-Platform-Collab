@@ -3,6 +3,7 @@
 // state: POST /library/:lib/videos creates a video (encodeProgress 0, length 0),
 // GET reads it, DELETE removes it. Tests steer it through a control endpoint:
 //   POST /__control/:videoId   {"encodeProgress": 100, "length": 765}
+//                              {"delayMs": 8000} makes its GET answer late
 //   GET  /__control/:videoId   -> {"exists": bool, "deleted": bool, ...state}
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -52,7 +53,12 @@ createServer((req, res) => {
     }
     const video = videos.get(parts[3]);
     if (!video) return send(res, 404, { message: "not found" });
-    if (req.method === "GET") return send(res, 200, video);
+    if (req.method === "GET") {
+      // `delayMs` is a test control, not part of Bunny's answer.
+      const { delayMs = 0, ...answer } = video;
+      setTimeout(() => send(res, 200, answer), delayMs);
+      return;
+    }
     if (req.method === "DELETE") {
       videos.delete(parts[3]);
       deleted.add(parts[3]);

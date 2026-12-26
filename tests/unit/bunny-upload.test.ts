@@ -111,6 +111,23 @@ describe("getVideo", () => {
   });
 });
 
+describe("a Bunny that does not answer", () => {
+  it("is given up on after 5 seconds when reading, never when creating or deleting", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    fetchMock.mockImplementation(async () => json({ guid: "g", status: 4, encodeProgress: 100, length: 60 }));
+    const bunny = await import("@/lib/bunny");
+    await bunny.getVideo("v");
+    await bunny.getVideoState("v");
+    expect(timeout.mock.calls).toEqual([[5000], [5000]]);
+    for (const [i, call] of fetchMock.mock.calls.entries()) expect(call[1]?.signal).toBe(timeout.mock.results[i].value);
+
+    await bunny.createVideo("t");
+    await bunny.deleteVideo("v");
+    expect(timeout).toHaveBeenCalledTimes(2);
+    timeout.mockRestore();
+  });
+});
+
 describe("getVideoState", () => {
   const state = async (response: Response | Error) => {
     if (response instanceof Error) fetchMock.mockRejectedValue(response);

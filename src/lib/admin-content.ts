@@ -21,7 +21,7 @@ export type VideoRow = {
   title: string;
   durationSeconds: number;
   /** Bunny's state, only for a video with no stored length yet. */
-  video: VideoState | null;
+  video: Promise<VideoState> | null;
   status: Status;
   views: number;
   updatedAt: string;
@@ -54,13 +54,12 @@ export type ResourceRow = {
 
 export type ContentLibrary = { videos: VideoRow[]; courses: CourseRow[]; resources: ResourceRow[] };
 
-/** Bunny's state for each lesson with no stored length yet, asked in parallel. */
-async function videoStates(
-  rows: { id: string; bunny_video_id: string; duration_seconds: number }[],
-): Promise<Map<string, VideoState>> {
-  const pending = rows.filter((r) => r.duration_seconds === 0);
-  const states = await Promise.all(pending.map((r) => getVideoState(r.bunny_video_id)));
-  return new Map(pending.map((r, i) => [r.id, states[i]]));
+/**
+ * Bunny's state for a lesson with no stored length yet. A promise on purpose:
+ * the page must not wait for Bunny (see `WithVideoState`). It never rejects.
+ */
+function videoState(row: { bunny_video_id: string; duration_seconds: number }): Promise<VideoState> | null {
+  return row.duration_seconds === 0 ? getVideoState(row.bunny_video_id) : null;
 }
 
 async function loadStats(): Promise<{ views: Map<string, number>; enrolled: Map<string, number> }> {
@@ -94,7 +93,6 @@ export async function getContentLibrary(): Promise<ContentLibrary> {
   if (lessons.error) throw new Error(`Could not load videos: ${lessons.error.message}`);
   if (courses.error) throw new Error(`Could not load courses: ${courses.error.message}`);
   if (resources.error) throw new Error(`Could not load resources: ${resources.error.message}`);
-  const states = await videoStates(lessons.data);
 
   const byLesson = new Map<string, LessonResource[]>();
   for (const r of resources.data) {
@@ -109,7 +107,7 @@ export async function getContentLibrary(): Promise<ContentLibrary> {
       topic: l.courses?.topic ?? "",
       title: l.title,
       durationSeconds: l.duration_seconds,
-      video: states.get(l.id) ?? null,
+      video: videoState(l),
       status: l.status as Status,
       views: stats.views.get(l.id) ?? 0,
       updatedAt: l.updated_at,
@@ -228,7 +226,7 @@ export type AdminLesson = {
   status: Status;
   durationSeconds: number;
   /** Bunny's state, only for a video with no stored length yet. */
-  video: VideoState | null;
+  video: Promise<VideoState> | null;
   thumbnail: PickedImage | null;
   isFreePreview: boolean;
   views: number;
@@ -267,7 +265,6 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
   if (course.error) throw new Error(`Could not load course: ${course.error.message}`);
   if (!course.data) return null;
   const c = course.data;
-  const states = await videoStates(c.lessons);
 
   const lessons: AdminLesson[] = c.lessons.map((l) => ({
     id: l.id,
@@ -277,7 +274,7 @@ export async function getAdminCourse(id: string): Promise<AdminCourse | null> {
     description: l.description,
     status: l.status as Status,
     durationSeconds: l.duration_seconds,
-    video: states.get(l.id) ?? null,
+    video: videoState(l),
     thumbnail: toPickedImage(l.thumbnail_path, l.thumbnail_source_path, l.thumbnail_crop),
     isFreePreview: l.is_free_preview,
     views: stats.views.get(l.id) ?? 0,

@@ -86,14 +86,16 @@ export function videoLevelsLabel(count: number): string {
 /**
  * Where Bunny is with a lesson's video. Only asked for lessons with no stored
  * length (a published lesson always has one): `missing` means no file has
- * reached Bunny, `unknown` that Bunny could not be asked.
+ * reached Bunny, `unknown` that Bunny could not be asked, `checking` that its
+ * answer is still on the way.
  */
 export type VideoState =
   | { state: "ready"; length: number }
   | { state: "processing"; percent: number }
   | { state: "failed" }
   | { state: "missing" }
-  | { state: "unknown" };
+  | { state: "unknown" }
+  | { state: "checking" };
 
 /** The length to show for an admin video row, or null while there is none. */
 export function videoLength(durationSeconds: number, video: VideoState | null): number | null {
@@ -115,5 +117,7 @@ export function videoStateNote(durationSeconds: number, video: VideoState | null
       return "No video file yet";
     case "unknown":
       return "Could not check the video";
+    case "checking":
+      return "Checking the video…";
   }
 }

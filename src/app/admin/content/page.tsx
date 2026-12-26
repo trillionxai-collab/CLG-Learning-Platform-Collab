@@ -8,10 +8,13 @@ import { ResourceTable } from "@/components/admin/ResourceTable";
 import { UploadVideoButton } from "@/components/admin/UploadVideoButton";
 import { VideoPreviewButton } from "@/components/admin/VideoPreviewButton";
 import { VideoStateNote } from "@/components/admin/VideoStateNote";
+import { WithVideoState } from "@/components/admin/WithVideoState";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { ChipLink } from "@/components/ui/Chip";
 import { Icon } from "@/components/ui/Icon";
+import { LinkPending } from "@/components/ui/LinkPending";
+import { TapLink } from "@/components/ui/TapLink";
 import { Thumbnail } from "@/components/ui/Thumbnail";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getContentLibrary, type ResourceRow, type VideoRow } from "@/lib/admin-content";
@@ -112,49 +115,57 @@ function VideosTab({ videos, q, status }: { videos: VideoRow[]; q: string; statu
         <Empty>{videos.length === 0 ? "No videos yet. Create a course, then upload the first video." : "No videos match."}</Empty>
       ) : (
         <Table label="Videos" head={["Video", "Topic / Course", "Status", "Views", "Updated", "Publish", ""]}>
-          {visible.map((v) => {
-            const length = videoLength(v.durationSeconds, v.video);
-            return (
-              <tr key={v.id}>
-                <td className={td}>
-                  <div className="flex items-center gap-gutter-sm">
-                    <VideoPreviewButton lessonId={v.id} title={v.title} ready={length !== null} variant="icon" />
-                    <span className="w-12 shrink-0 rounded-sm bg-on-surface px-1.5 py-0.5 text-center font-mono text-mono-sm tabular-nums text-surface">
-                      {length !== null ? formatClock(length) : "--:--"}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-title text-title-sm text-on-surface">{v.title}</p>
-                      <p className="font-body text-body-sm text-on-surface-variant">
-                        <LessonResources resources={v.resources} returnTo="/admin/content" moreHref="/admin/content?tab=resources" />
-                      </p>
-                      <VideoStateNote durationSeconds={v.durationSeconds} video={v.video} />
-                    </div>
+          {visible.map((v) => (
+            <tr key={v.id}>
+              <td className={td}>
+                <div className="flex items-center gap-gutter-sm">
+                  <WithVideoState video={v.video}>
+                    {(video) => {
+                      const length = videoLength(v.durationSeconds, video);
+                      return (
+                        <>
+                          <VideoPreviewButton lessonId={v.id} title={v.title} ready={length !== null} variant="icon" />
+                          <span className="w-12 shrink-0 rounded-sm bg-on-surface px-1.5 py-0.5 text-center font-mono text-mono-sm tabular-nums text-surface">
+                            {length !== null ? formatClock(length) : "--:--"}
+                          </span>
+                        </>
+                      );
+                    }}
+                  </WithVideoState>
+                  <div className="min-w-0">
+                    <p className="font-title text-title-sm text-on-surface">{v.title}</p>
+                    <p className="font-body text-body-sm text-on-surface-variant">
+                      <LessonResources resources={v.resources} returnTo="/admin/content" moreHref="/admin/content?tab=resources" />
+                    </p>
+                    <WithVideoState video={v.video}>
+                      {(video) => <VideoStateNote durationSeconds={v.durationSeconds} video={video} />}
+                    </WithVideoState>
                   </div>
-                </td>
-                <td className={td}>
-                  <p className="font-body text-body-md text-on-surface">{v.courseTitle}</p>
-                  <p className="font-body text-body-sm text-on-surface-variant">{v.topic}</p>
-                </td>
-                <td className={td}>
-                  <StatusBadge status={v.status} />
-                </td>
-                <td className={`${td} font-body text-body-md tabular-nums`}>{number.format(v.views)}</td>
-                <td className={`${td} font-body text-body-md tabular-nums`}>{formatDate(v.updatedAt)}</td>
-                <td className={td}>
-                  <PublishToggle kind="lesson" id={v.id} title={v.title} status={v.status} />
-                </td>
-                <td className={td}>
-                  <Link
-                    href={`/admin/content/courses/${v.courseId}?edit=${v.id}`}
-                    aria-label={`Edit ${v.title}`}
-                    className="inline-flex rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
-                  >
-                    <Icon name="edit" className="text-title-md" />
-                  </Link>
-                </td>
-              </tr>
-            );
-          })}
+                </div>
+              </td>
+              <td className={td}>
+                <p className="font-body text-body-md text-on-surface">{v.courseTitle}</p>
+                <p className="font-body text-body-sm text-on-surface-variant">{v.topic}</p>
+              </td>
+              <td className={td}>
+                <StatusBadge status={v.status} />
+              </td>
+              <td className={`${td} font-body text-body-md tabular-nums`}>{number.format(v.views)}</td>
+              <td className={`${td} font-body text-body-md tabular-nums`}>{formatDate(v.updatedAt)}</td>
+              <td className={td}>
+                <PublishToggle kind="lesson" id={v.id} title={v.title} status={v.status} />
+              </td>
+              <td className={td}>
+                <TapLink
+                  href={`/admin/content/courses/${v.courseId}?edit=${v.id}`}
+                  aria-label={`Edit ${v.title}`}
+                  className="inline-flex rounded-full p-gutter-xs text-on-surface-variant hover:bg-surface-container"
+                >
+                  <Icon name="edit" className="text-title-md" />
+                </TapLink>
+              </td>
+            </tr>
+          ))}
         </Table>
       )}
     </div>
@@ -170,7 +181,7 @@ function CoursesTab({ courses }: { courses: Awaited<ReturnType<typeof getContent
   return (
     <Table label="Courses" head={["Course", "Access", "Optional Free Preview Video", "Status", "Publish"]}>
       {courses.map((c) => (
-        <tr key={c.id} className="relative cursor-pointer hover:bg-surface-container-low">
+        <tr key={c.id} className="relative cursor-pointer hover:bg-surface-container-low has-[a:active]:bg-surface-container">
           <td className={td}>
             <div className="flex items-center gap-gutter-sm">
               <Thumbnail path={c.thumbnailPath} alt="" className="w-20 shrink-0 rounded-sm" />
@@ -180,6 +191,7 @@ function CoursesTab({ courses }: { courses: Awaited<ReturnType<typeof getContent
                   className="font-title text-title-sm text-on-surface after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-primary"
                 >
                   {c.title}
+                  <LinkPending />
                 </Link>
                 <p className="font-body text-body-sm tabular-nums text-on-surface-variant">
                   {videoLevelsLabel(c.lessonCount)} • {number.format(c.enrolled)} enrolled
@@ -245,7 +257,7 @@ export default async function ContentLibraryPage({ searchParams }: PageProps<"/a
 
       <nav aria-label="Content sections" className="flex gap-gutter-lg overflow-x-auto border-b border-outline-variant">
         {tabs.map((t) => (
-          <Link
+          <TapLink
             key={t.id}
             href={href(t.id)}
             aria-current={tab === t.id ? "page" : undefined}
@@ -256,7 +268,7 @@ export default async function ContentLibraryPage({ searchParams }: PageProps<"/a
             }`}
           >
             {t.label}
-          </Link>
+          </TapLink>
         ))}
       </nav>
 

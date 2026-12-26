@@ -26,6 +26,9 @@ function apiBase(): string {
   return env.BUNNY_API_BASE ?? DEFAULT_API_BASE;
 }
 
+/** A page or a button waits for these answers, so a silent Bunny must not hold it for long. */
+const READ_TIMEOUT_MS = 5000;
+
 function accessHeaders(): Record<string, string> {
   return { AccessKey: env.BUNNY_API_KEY, "Content-Type": "application/json" };
 }
@@ -71,6 +74,7 @@ export async function getVideo(videoId: string): Promise<{ encodeProgress: numbe
   const res = await fetch(`${apiBase()}/library/${env.BUNNY_LIBRARY_ID}/videos/${encodeURIComponent(videoId)}`, {
     headers: accessHeaders(),
     cache: "no-store",
+    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Bunny getVideo failed: HTTP ${res.status}`);
   const body = (await res.json()) as { encodeProgress?: unknown; length?: unknown };
@@ -83,13 +87,15 @@ export async function getVideo(videoId: string): Promise<{ encodeProgress: numbe
 /**
  * What an admin list shows for a video with no stored length. Bunny's
  * `status`: 0 created (no file yet), 1-3 uploaded/processing, 4 finished,
- * 5 error, 6 upload failed. Never throws: a Bunny failure is `unknown`.
+ * 5 error, 6 upload failed. Never throws: a Bunny failure, or no
+ * answer in 5 seconds, is `unknown`.
  */
 export async function getVideoState(videoId: string): Promise<VideoState> {
   try {
     const res = await fetch(`${apiBase()}/library/${env.BUNNY_LIBRARY_ID}/videos/${encodeURIComponent(videoId)}`, {
       headers: accessHeaders(),
       cache: "no-store",
+      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
     if (res.status === 404) return { state: "missing" };
     if (!res.ok) return { state: "unknown" };
