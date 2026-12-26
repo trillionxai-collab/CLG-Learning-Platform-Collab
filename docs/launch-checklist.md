@@ -6,6 +6,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 - [ ] Project in ap-south-1 on the **Pro plan** (needed for 1 GB files)
 - [ ] Link the CLI to it and apply the migrations: `supabase link`, then `supabase db push` (this also raises the `thumbnails` bucket limit to 5 MB, migration `20261211120000_thumbnail_sources`)
+- [ ] Release of the account work: `supabase db push --dry-run` must list exactly `20261223000000`, `20261225000000` and `20261225120000`. Anything else: stop. Push these **before** the deploy (the new pages need them)
 - [ ] Site URL set to `https://partner.cannalogic.in`
 - [ ] Storage, Settings: global file size limit 1 GB (local `supabase/config.toml` already has `1GiB`; the hosted project has its own setting)
 - [ ] Auth, Hooks: enable the custom access token hook, `public.custom_access_token_hook`
@@ -13,7 +14,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 - [ ] Email rate limit raised above the default 30/hour (Auth, Rate Limits)
 - [ ] The "Magic link or OTP", "Confirm sign up" and "Change email address" templates show only `{{ .Token }}` (local copy: `supabase/templates/code.html`; hosted templates are set in the dashboard)
 - [ ] Email provider on; phone provider off until SMS is set up
-- [ ] Auth, Emails, Security notifications: turn on **Email address changed**, subject `Your Cannalogic email address was changed`, body as in `supabase/templates/email_changed.html` (it must not show the new address). Then change a test account's verified email on production and check the old address gets it (lost-email recovery sends no notice)
+- [ ] Auth, Emails, Security notifications: turn on **Email address changed**, subject `Your Cannalogic email address was changed`, body as in `supabase/templates/email_changed.html` (it must not show the new address). Then change a test account's verified email on production and check the old address gets it. After lost-email recovery the app sends the same notice itself, so test that too (see `SMTP_*` under Email)
 - [ ] Auth, Sign In / Providers, Email: **Allow new users to sign up is OFF**. Accounts are created only by the server, after the WhatsApp code; with it on, anyone with the anon key could create accounts through Supabase directly. Turn it off only **after** the single-page sign-up is deployed (the old sign-up pages need it on)
 - [ ] Auth, Email: OTP length is **6** and OTP expiry is **3600** seconds (the UI accepts exactly 6 digits and the email template says the code expires in 1 hour)
 - [ ] Asymmetric JWT signing keys enabled, so `getClaims` verifies tokens locally instead of calling the auth server (confirm where this lives in the dashboard: Project Settings, JWT Keys)
@@ -30,6 +31,7 @@ Manual steps. Nothing here is automated. Items marked "confirm" were not verifie
 
 ## Email (Hostinger)
 
+- [ ] In Vercel: `SMTP_HOST` = `smtp.hostinger.com`, `SMTP_PORT` = `465`, `SMTP_USER` = `noreply@cannalogic.in`, `SMTP_PASSWORD` = that mailbox's password (the same login as in Supabase). The app uses it to tell the old address after a lost-email change; without it nothing is sent and production logs `SMTP_HOST is not set`
 - [ ] DKIM turned on for cannalogic.in in Hostinger's email settings, with the record added at GoDaddy (SPF already lists Hostinger; DMARC is `quarantine`, so any other sending service must be added to SPF/DKIM first or its mail goes to spam)
 - [ ] Check the mailbox's daily sending limit in hPanel (reportedly about 100 a day on the free email bundled with hosting); move to Brevo or ZeptoMail if sign-ups outgrow it
 
