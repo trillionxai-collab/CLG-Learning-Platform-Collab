@@ -31,10 +31,10 @@ describe("advanceProgress", () => {
     });
   });
 
-  it("long pause: elapsed is capped at 30 s, so the allowance is 63 s", () => {
+  it("long pause: elapsed is capped at 30 s, so the allowance is 78 s", () => {
     const prev = { watchedUntil: 100, lastPosition: 100, secondsWatched: 100, updatedAt: ago(600) };
-    expect(advanceProgress(prev, 164, NOW).watchedUntil).toBe(100);
-    expect(advanceProgress(prev, 163, NOW).watchedUntil).toBe(163);
+    expect(advanceProgress(prev, 179, NOW).watchedUntil).toBe(100);
+    expect(advanceProgress(prev, 178, NOW).watchedUntil).toBe(178);
   });
 
   it("first report: no previous row gives no elapsed time and an allowance of 3 s", () => {
@@ -64,7 +64,7 @@ describe("advanceProgress: cumulative cap", () => {
       now += gapMs;
       const next = advanceProgress(state, state.watchedUntil + ahead, new Date(now));
       state = { ...next, updatedAt: new Date(now) };
-      expect(state.watchedUntil).toBeLessThanOrEqual(2 * state.secondsWatched + 3);
+      expect(state.watchedUntil).toBeLessThanOrEqual(2.5 * state.secondsWatched + 3);
     }
     return state;
   }
@@ -79,9 +79,9 @@ describe("advanceProgress: cumulative cap", () => {
     expect(state.watchedUntil).toBeLessThanOrEqual(3);
   });
 
-  it("one-second reports advance at most at twice real time", () => {
+  it("one-second reports advance at most at 2.5 times real time", () => {
     const state = rapid(3, 1000, 100); // 100 s of real time
-    expect(state.watchedUntil).toBeLessThanOrEqual(2 * 100 + 3);
+    expect(state.watchedUntil).toBeLessThanOrEqual(2.5 * 100 + 3);
   });
 
   it("never lowers an existing watchedUntil", () => {
@@ -101,6 +101,47 @@ describe("advanceProgress: cumulative cap", () => {
     }
     expect(state.watchedUntil).toBe(duration);
     expect(isLessonComplete(state.watchedUntil, duration)).toBe(true);
+  });
+});
+
+describe("advanceProgress: playback speed", () => {
+  /**
+   * A whole lesson at one speed, reported every 15 s. Reports reach the server
+   * up to `lateMs` late, by a different amount each time.
+   */
+  function watch(duration: number, speed: number, lateMs: number, lost: number[] = []) {
+    const start = NOW.getTime();
+    let state = { watchedUntil: 0, lastPosition: 0, secondsWatched: 0, updatedAt: null as Date | null };
+    const seconds = duration / speed;
+    for (let i = 0; ; i++) {
+      const played = Math.min(i * 15, seconds);
+      if (!lost.includes(i)) {
+        const now = new Date(start + played * 1000 + ((i * 37) % 100) * (lateMs / 100));
+        state = { ...advanceProgress(state, Math.floor(played * speed), now), updatedAt: now };
+      }
+      if (played === seconds) return isLessonComplete(state.watchedUntil, duration);
+    }
+  }
+
+  it.each([1, 1.25, 1.5, 1.75, 2])("a lesson watched in full at %sx is finished", (speed) => {
+    for (const duration of [61, 312, 600, 2400]) {
+      for (const late of [0, 300, 2000]) {
+        expect(watch(duration, speed, late), `${duration} s, up to ${late} ms late`).toBe(true);
+      }
+    }
+  });
+
+  it("one lost report does not stop a 2x viewer from finishing", () => {
+    expect(watch(600, 2, 300, [7])).toBe(true);
+  });
+
+  it("jumping to the end still does not finish it", () => {
+    let state = { watchedUntil: 0, lastPosition: 0, secondsWatched: 0, updatedAt: null as Date | null };
+    for (const [second, position] of [[0, 0], [15, 15], [16, 61], [17, 61]]) {
+      const now = new Date(NOW.getTime() + second * 1000);
+      state = { ...advanceProgress(state, position, now), updatedAt: now };
+    }
+    expect(isLessonComplete(state.watchedUntil, 61)).toBe(false);
   });
 });
 

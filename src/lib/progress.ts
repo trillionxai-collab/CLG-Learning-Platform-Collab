@@ -14,18 +14,25 @@ export type ProgressState = {
 };
 
 const MAX_ELAPSED_SECONDS = 30;
+/**
+ * How much faster than real time a position may move and still count as
+ * watching. The fastest speed that counts is 2x; the rest makes up for reports
+ * that arrive late and for play time being rounded down.
+ */
+const MAX_RATE = 2.5;
+const SLACK_SECONDS = 3;
 
 /**
  * Applies one position report.
  *
  * `elapsed` is the server time since the previous report, clamped to 0-30 s
- * (0 with no previous row). A player can honestly move at most about real
- * time, so the position may advance by `allowance = 2 * elapsed + 3`; a bigger
- * jump is a skip and does not move `watchedUntil`.
+ * (0 with no previous row). The position may advance by
+ * `allowance = MAX_RATE * elapsed + 3`; a bigger jump is a skip and does not
+ * move `watchedUntil`.
  *
  * The +3 slack is granted per report, so on its own a script reporting every
  * half second could creep ahead at several times real time. A cumulative cap
- * closes that: `watchedUntil` may never exceed `2 * secondsWatched + 3`, using
+ * closes that: `watchedUntil` may never exceed `MAX_RATE * secondsWatched + 3`, using
  * the play time after this report. `secondsWatched` only grows by whole
  * seconds of real elapsed time (rounded down, so tiny gaps add nothing), which
  * ties total progress to total time spent. `watchedUntil` never goes down.
@@ -38,7 +45,7 @@ export function advanceProgress(
   const elapsed = prev.updatedAt
     ? Math.min(MAX_ELAPSED_SECONDS, Math.max(0, (now.getTime() - prev.updatedAt.getTime()) / 1000))
     : 0;
-  const allowance = 2 * elapsed + 3;
+  const allowance = MAX_RATE * elapsed + SLACK_SECONDS;
 
   let secondsWatched = prev.secondsWatched;
   const moved = positionSeconds - prev.lastPosition;
@@ -51,7 +58,7 @@ export function advanceProgress(
   if (
     positionSeconds > watchedUntil &&
     positionSeconds <= watchedUntil + allowance &&
-    positionSeconds <= 2 * secondsWatched + 3
+    positionSeconds <= MAX_RATE * secondsWatched + SLACK_SECONDS
   ) {
     watchedUntil = positionSeconds;
   }
