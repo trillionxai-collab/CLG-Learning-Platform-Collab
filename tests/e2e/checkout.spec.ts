@@ -65,6 +65,9 @@ async function postWebhook(page: Page, body: string, signature = hmac(body, webh
   });
 }
 
+/** Discover's line for a learner who has not paid. */
+const unlockBanner = (page: Page) => page.getByRole("region", { name: "Unlock every course" });
+
 test.describe("checkout", () => {
   const cleanup: Array<() => Promise<void>> = [];
 
@@ -127,7 +130,7 @@ test.describe("checkout", () => {
     await stubRazorpay(page);
 
     await page.goto("/");
-    await expect(page.getByText("Locked").first()).toBeVisible();
+    await expect(unlockBanner(page)).toBeVisible();
 
     await page.goto("/checkout");
     await page.getByRole("button", { name: "Pay ₹199" }).click();
@@ -139,7 +142,8 @@ test.describe("checkout", () => {
     expect(await purchaseStatuses(user.id)).toEqual(["paid"]);
 
     await page.goto("/");
-    await expect(page.getByText("Locked")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Courses", exact: true })).toBeVisible();
+    await expect(unlockBanner(page)).toHaveCount(0);
   });
 
   test("a learner with access opening /checkout goes to /my-courses", async ({ page }) => {
@@ -164,14 +168,15 @@ test.describe("checkout", () => {
     expect(await purchaseStatuses(user.id)).toEqual(["created"]);
 
     await page.goto("/");
-    await expect(page.getByText("Locked").first()).toBeVisible();
+    await expect(unlockBanner(page)).toBeVisible();
 
     const response = await postWebhook(page, webhookBody(paid[0]));
     expect(response.status()).toBe(200);
     expect(await purchaseStatuses(user.id)).toEqual(["paid"]);
 
     await page.goto("/");
-    await expect(page.getByText("Locked")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Courses", exact: true })).toBeVisible();
+    await expect(unlockBanner(page)).toHaveCount(0);
 
     // Razorpay may deliver it again: still 200, still one paid purchase.
     expect((await postWebhook(page, webhookBody(paid[0]))).status()).toBe(200);

@@ -31,13 +31,13 @@ export default async function CheckoutSuccessPage() {
         <Icon name="check_circle" filled className="text-display-lg" />
       </span>
       <div className="flex flex-col gap-gutter-xs">
-        <h1 className="font-headline text-headline-lg text-on-surface">Platform unlocked!</h1>
+        <h1 className="text-[22px] font-bold leading-7 text-on-surface md:text-[28px] md:leading-9">Platform unlocked!</h1>
         <p className="font-body text-body-md text-on-surface-variant">
           Thank you. Every course, video and resource is now open to you.
         </p>
       </div>
 
-      <dl className="grid w-full grid-cols-[auto_1fr] gap-x-gutter-md gap-y-gutter-sm rounded-md border border-outline-variant p-gutter-md text-left font-body text-body-md">
+      <dl className="grid w-full grid-cols-[auto_1fr] gap-x-gutter-md gap-y-gutter-sm border-y border-outline-variant py-gutter-md text-left font-body text-body-md">
         <dt className="text-on-surface-variant">Receipt no.</dt>
         <dd className="text-right font-mono text-mono-sm text-on-surface">{purchase.receipt_no}</dd>
         <dt className="text-on-surface-variant">Amount paid</dt>

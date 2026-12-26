@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BackHeader } from "@/components/ui/BackHeader";
 import { SettingPage } from "@/components/profile/SettingPage";
 
 /**
@@ -154,7 +155,36 @@ export function SettingSkeleton({ page, title, rows = false }: { page: string; t
   );
 }
 
-/** One column of boxes: checkout, a certificate, an admin's view of a learner, the admin's profile. */
+/** Checkout: the fee, the account and the button. */
+export function CheckoutSkeleton() {
+  return (
+    <main className="mx-auto w-full max-w-[520px]">
+      <BackHeader title="Checkout" href="/" />
+      <Frame page="checkout" className="flex flex-col gap-gutter-lg px-gutter-md pt-gutter-sm">
+        <Bone className="h-10 w-3/4" />
+        <Bone className="h-6" />
+        <Bone className="h-28" />
+        <Bone className="h-[42px] !rounded-full" />
+      </Frame>
+    </main>
+  );
+}
+
+/** A certificate and its two buttons. */
+export function CertificateSkeleton() {
+  return (
+    <main className="mx-auto w-full max-w-[860px]">
+      <BackHeader title="Certificate" href="/profile" />
+      <Frame page="certificate" className="flex flex-col gap-gutter-md px-3 pt-gutter-sm md:px-gutter-md">
+        <Bone className="h-[440px] !rounded-md" />
+        <Bone className="h-[42px] !rounded-full" />
+        <Bone className="h-[42px] !rounded-full" />
+      </Frame>
+    </main>
+  );
+}
+
+/** One column of boxes: an admin's view of a learner, the admin's profile. */
 export function PanelsSkeleton({ page, className }: { page: string; className: string }) {
   return (
     <Frame page={page} className={`flex w-full flex-col gap-gutter-lg px-gutter-md py-gutter-lg md:px-gutter-lg ${className}`}>

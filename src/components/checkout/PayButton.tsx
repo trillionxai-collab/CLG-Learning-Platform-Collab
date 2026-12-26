@@ -98,7 +98,7 @@ export function PayButton({
         type="button"
         onClick={pay}
         disabled={busy}
-        className="rounded-full bg-primary px-gutter-lg py-gutter-sm font-label text-label-lg text-on-primary transition-colors hover:bg-on-primary-container disabled:opacity-60"
+        className="tap w-full rounded-full bg-primary px-gutter-lg py-[11px] font-label text-label-lg text-on-primary transition-colors hover:bg-on-primary-container disabled:opacity-60"
       >
         Pay {formatInr(feePaise)}
       </button>
