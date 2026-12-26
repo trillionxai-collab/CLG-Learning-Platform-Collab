@@ -145,9 +145,9 @@ async function signInWithMagicLink(userId: string, email: string): Promise<boole
 /**
  * Send Verification. Stores nothing: no account, cookie or email. Checks the
  * CAPTCHA first, so a script cannot send codes. Refuses a registered mobile or
- * an email on a finished account, then sends the 4-digit WhatsApp code. If WhatsApp fails the user still goes on to the code step
- * (`whatsappSent: false`) and can resend. A code still in its 60 s wait
- * counts as sent.
+ * an email on a finished account, then sends the 4-digit WhatsApp code. If
+ * WhatsApp fails the user still goes on to the code step (`whatsappSent:
+ * false`) and can resend. A code still in its 60 s wait counts as sent.
  */
 export async function startSignup(input: {
   fullName: string;

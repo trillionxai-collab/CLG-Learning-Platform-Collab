@@ -79,9 +79,35 @@ test.describe("change an unverified email", () => {
     expect(await emailVerifiedAt(user.id)).toBeNull();
   });
 
+  test("a new mobile and a new email in one go: the second code goes to the new mobile", async ({ page }) => {
+    const user = await unverifiedLearner(page);
+    const newEmail = uniqueEmail("both");
+    created.push(newEmail);
+    const next = uniquePhone();
+
+    const dialog = await openEditProfile(page);
+    await dialog.getByLabel("Mobile Number").fill(next.typed);
+    await dialog.getByLabel("Current Password").fill(user.password);
+    await dialog.getByLabel("Email").fill(newEmail);
+    await dialog.getByRole("button", { name: "Save Changes" }).click();
+    const field = dialog.getByLabel(`Code sent on WhatsApp to +91 ${next.typed}`);
+    await field.fill(await waitForWhatsAppCode(next.e164));
+    const sent = await countWhatsApp(next.e164);
+    await dialog.getByRole("button", { name: "Confirm Mobile" }).click();
+
+    await expect(dialog.getByRole("button", { name: "Change Email" })).toBeVisible();
+    await expect(field).toHaveValue("");
+    await field.fill(await waitForWhatsAppCode(next.e164, sent));
+    await dialog.getByRole("button", { name: "Change Email" }).click();
+    await expect(dialog).toBeHidden();
+    const { data } = await adminClient().from("profiles").select("email, phone").eq("id", user.id).single();
+    expect(data).toEqual({ email: newEmail, phone: next.e164 });
+  });
+
   test("going back from the code step returns to the form with the new email kept", async ({ page }) => {
     await unverifiedLearner(page);
     const newEmail = uniqueEmail("back");
+    created.push(newEmail);
     const dialog = await openEditProfile(page);
     await dialog.getByLabel("Email").fill(newEmail);
     await dialog.getByRole("button", { name: "Save Changes" }).click();

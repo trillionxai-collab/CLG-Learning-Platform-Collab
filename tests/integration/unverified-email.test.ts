@@ -61,6 +61,15 @@ describe("an emailed code, used straight with Supabase", () => {
     expect(owner.error).toBeNull();
   });
 
+  it("the owner's own session keeps refreshing while the email is unverified", async () => {
+    const { email, password } = await user(false);
+    const owner = stranger();
+    expect((await owner.auth.signInWithPassword({ email, password })).error).toBeNull();
+    const refreshed = await owner.auth.refreshSession();
+    expect(refreshed.error).toBeNull();
+    expect(refreshed.data.session).not.toBeNull();
+  });
+
   it.each(["email", "recovery"] as const)("control, %s: does open an account with a verified email", async (type) => {
     const { email } = await user(true);
     const { error, opened } = await useCode(email, type);
