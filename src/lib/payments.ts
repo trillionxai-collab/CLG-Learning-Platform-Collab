@@ -18,3 +18,14 @@ export const getPaymentSettings = cache(async (): Promise<PaymentSettings> => {
   if (error) throw new Error(`Could not load payment settings: ${error.message}`);
   return { enabled: data.enabled, feePaise: data.fee_paise };
 });
+
+/**
+ * Whether the server has the three Razorpay values, and whether they are test
+ * keys (no real money). Read straight from the environment because `env`
+ * throws on a missing one, and here missing is an answer.
+ */
+export function razorpayKeys(): "missing" | "test" | "live" {
+  const { RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET } = process.env;
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET || !RAZORPAY_WEBHOOK_SECRET) return "missing";
+  return RAZORPAY_KEY_ID.startsWith("rzp_test_") ? "test" : "live";
+}

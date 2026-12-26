@@ -1,15 +1,17 @@
 import { signOut } from "@/app/(auth)/actions";
+import { PaymentCard } from "@/components/admin/PaymentCard";
 import { ChangePassword } from "@/components/profile/ChangePassword";
 import { EditProfile } from "@/components/profile/EditProfile";
 import { VerifyEmail } from "@/components/profile/VerifyEmail";
 import { Icon } from "@/components/ui/Icon";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getViewer } from "@/lib/access";
+import { getPaymentSettings, razorpayKeys } from "@/lib/payments";
 import { formatIndianMobile } from "@/lib/phone";
 
 export default async function AdminProfilePage() {
   await requireAdmin();
-  const viewer = await getViewer();
+  const [viewer, payments] = await Promise.all([getViewer(), getPaymentSettings()]);
   const initial = (viewer.fullName || viewer.email).trim().charAt(0).toUpperCase() || "?";
 
   return (
@@ -56,6 +58,8 @@ export default async function AdminProfilePage() {
         />
         <ChangePassword variant="row" />
       </section>
+
+      <PaymentCard enabled={payments.enabled} feeRupees={payments.feePaise / 100} keys={razorpayKeys()} />
 
       <form action={signOut}>
         <button

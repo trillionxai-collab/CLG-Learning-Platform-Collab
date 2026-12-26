@@ -7,6 +7,7 @@ import { createVideo, deleteVideo, getVideo, signEmbedUrl, signTusUpload } from 
 import { isResourcePath, isThumbnailPath, nextFreeSlug, slugify } from "@/lib/content-utils";
 import { listLessonResources, type LessonResource } from "@/lib/admin-content";
 import { isCrop, staleThumbnailObjects, type Crop, type PickedImage } from "@/lib/image-crop";
+import { razorpayKeys } from "@/lib/payments";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -787,5 +788,40 @@ export async function clearUserPhone(userId: string): Promise<Done | Failure> {
   if (error) throw new Error(`Could not clear the mobile number: ${error.message}`);
   if (data.length === 0) return fail("User not found.");
   revalidatePath("/admin/users", "layout");
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+
+const FEE_ERROR = "Enter a whole amount from ₹1 to ₹1,00,000.";
+
+/**
+ * The payment switch and the platform fee. A new fee applies to payments
+ * started from now on. Turning payments off gives everyone access at once;
+ * turning them on needs the Razorpay keys, or nobody could pay.
+ */
+export async function savePaymentSettings(input: { enabled: boolean; feeRupees: number }): Promise<Done | Failure> {
+  await requireAdmin();
+  const parsed = z
+    .object({
+      enabled: z.boolean("Could not change the payment setting."),
+      feeRupees: z.number(FEE_ERROR).int(FEE_ERROR).min(1, FEE_ERROR).max(100_000, FEE_ERROR),
+    })
+    .safeParse(input);
+  if (!parsed.success) return firstIssue(parsed.error);
+  const { enabled, feeRupees } = parsed.data;
+  if (enabled && razorpayKeys() === "missing") return fail("Add the Razorpay keys before turning payments on.");
+
+  const { data, error } = await createAdminClient()
+    .from("payment_settings")
+    .update({ enabled, fee_paise: feeRupees * 100 })
+    .eq("id", true)
+    .select("id");
+  if (error) throw new Error(`Could not save the payment settings: ${error.message}`);
+  if (data.length === 0) throw new Error("Could not save the payment settings: the settings row is missing");
+  // Every page can show a price or a lock.
+  revalidatePath("/", "layout");
   return { ok: true };
 }
