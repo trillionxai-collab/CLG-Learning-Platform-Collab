@@ -234,6 +234,27 @@ export type Database = {
           },
         ]
       }
+      payment_settings: {
+        Row: {
+          enabled: boolean
+          fee_paise: number
+          id: boolean
+          updated_at: string
+        }
+        Insert: {
+          enabled?: boolean
+          fee_paise?: number
+          id?: boolean
+          updated_at?: string
+        }
+        Update: {
+          enabled?: boolean
+          fee_paise?: number
+          id?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
       phone_codes: {
         Row: {
           code_hash: string
@@ -276,6 +297,7 @@ export type Database = {
           email_verified_at: string | null
           full_name: string | null
           id: string
+          joined_free: boolean
           lesson_reminders: boolean
           phone: string | null
           role: string
@@ -289,6 +311,7 @@ export type Database = {
           email_verified_at?: string | null
           full_name?: string | null
           id: string
+          joined_free?: boolean
           lesson_reminders?: boolean
           phone?: string | null
           role?: string
@@ -302,6 +325,7 @@ export type Database = {
           email_verified_at?: string | null
           full_name?: string | null
           id?: string
+          joined_free?: boolean
           lesson_reminders?: boolean
           phone?: string | null
           role?: string
@@ -495,6 +519,7 @@ export type Database = {
           has_access: boolean
           has_duplicate: boolean
           id: string
+          joined_free: boolean
           last_sign_in_at: string
           latest_course_percent: number
           latest_course_title: string

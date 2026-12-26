@@ -4,7 +4,7 @@
 --   admin    admin@test.local    +919000000001  11111111-1111-1111-1111-111111111111
 --   learner  learner@test.local  +919000000002  22222222-2222-2222-2222-222222222222
 -- Courses: two published (4 published lessons each, lesson 1 free preview)
--- and one draft. The learner has no paid purchase.
+-- and one draft. Payments are on and the learner has not paid.
 
 -- Auth users. The string token columns must be '' (not null) for GoTrue.
 insert into auth.users (
@@ -32,6 +32,9 @@ select
   now(), now(), now()
 from auth.users u
 where u.id in ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222');
+
+-- Payments on, before the profiles below are finished: the learner has to pay.
+update public.payment_settings set enabled = true;
 
 -- Profiles come from the handle_new_user trigger; fill in the rest.
 update public.profiles

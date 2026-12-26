@@ -860,13 +860,13 @@ select is(
   jsonb_build_array(
     jsonb_build_object('full_name', 'Una One', 'email', 'u1@list.test', 'phone', '+919111111101',
       'latest_course_title', 'Course Q', 'latest_course_percent', 33,
-      'has_access', true, 'has_duplicate', false, 'total', 3),
+      'has_access', true, 'has_duplicate', false, 'total', 3, 'joined_free', false),
     jsonb_build_object('full_name', '100% done_ok', 'email', 'u2@list.test', 'phone', null,
       'latest_course_title', null, 'latest_course_percent', null,
-      'has_access', false, 'has_duplicate', false, 'total', 3),
+      'has_access', false, 'has_duplicate', false, 'total', 3, 'joined_free', false),
     jsonb_build_object('full_name', 'Uma Three', 'email', 'u3@list.test', 'phone', '+919111111103',
       'latest_course_title', null, 'latest_course_percent', null,
-      'has_access', false, 'has_duplicate', true, 'total', 3)
+      'has_access', false, 'has_duplicate', true, 'total', 3, 'joined_free', false)
   ),
   'admin_list_users: latest published course with floor percent (drafts ignored), access (an unpaid order is not access) and the duplicate flag'
 );
