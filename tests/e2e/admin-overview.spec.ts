@@ -9,6 +9,7 @@ import {
   uniqueEmail,
   uniquePhone,
 } from "../helpers/db";
+import { expectOriginalLogo } from "../helpers/logo";
 import { waitForCode } from "../helpers/mail";
 import { countWhatsApp, waitForWhatsAppCode } from "../helpers/whatsapp";
 
@@ -44,6 +45,18 @@ async function tileNumber(page: Page, name: string): Promise<number> {
   const text = await tile(page, name).getByTestId("kpi-value").innerText();
   return Number(text.replace(/[^\d]/g, ""));
 }
+
+test("the admin top bar shows the original logo and fits a phone", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/admin");
+  const home = page.getByRole("link", { name: "Cannalogic admin home" });
+  await expectOriginalLogo(home);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expectOriginalLogo(home);
+  const badge = (await home.getByText("Admin", { exact: true }).boundingBox())!;
+  const profile = (await page.getByRole("link", { name: "Admin profile" }).boundingBox())!;
+  expect(badge.x + badge.width).toBeLessThan(profile.x);
+});
 
 test("the overview tiles show the platform counts", async ({ page }) => {
   await signIn(page, ADMIN);

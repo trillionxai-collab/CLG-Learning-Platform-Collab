@@ -1,12 +1,13 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
+import { HeaderLogo } from "@/components/ui/HeaderLogo";
 import { TapLink } from "@/components/ui/TapLink";
 import type { Viewer } from "@/lib/access";
 import { MainNav } from "./MainNav";
 import { SearchBox } from "./SearchBox";
 
 /**
- * The frame around the learner pages. Phones: logo, name and a search icon on
+ * The frame around the learner pages. Phones: logo and a search icon on
  * top, the menu at the bottom. Computers: logo, search box and the learner's
  * picture on top, the menu at the side. A page with a `BackHeader` shows that
  * instead of the logo on phones.
@@ -19,13 +20,10 @@ export function LearnerShell({ viewer, children }: { viewer: Viewer; children: R
       <header className="sticky top-0 z-30 flex h-12 items-center bg-surface pl-gutter-md pr-gutter-sm max-md:group-has-data-back-header/shell:hidden md:h-14 md:gap-gutter-lg md:px-gutter-lg">
         <TapLink
           href="/"
-          className="flex shrink-0 items-center gap-1.5 rounded md:w-[200px]"
+          className="flex shrink-0 items-center rounded md:w-[200px]"
           aria-label="Cannalogic home"
         >
-          <Image src="/logo-mark.svg" alt="" width={32} height={32} priority className="h-7 w-7 md:h-8 md:w-8" />
-          <span className="text-[18px] font-bold leading-6 tracking-[-0.4px] text-on-surface md:text-[20px]">
-            Cannalogic
-          </span>
+          <HeaderLogo />
         </TapLink>
 
         <SearchBox />

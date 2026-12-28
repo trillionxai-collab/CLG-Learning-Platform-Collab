@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "../helpers/auth";
 import { adminClient } from "../helpers/db";
+import { expectOriginalLogo } from "../helpers/logo";
 
 /** The frame around every learner page: the menu, the top bar and the search box. */
 
@@ -35,12 +36,18 @@ test("four menu items; You opens the profile and is marked there", async ({ page
   await expect(bottomBar(page).getByRole("link")).toHaveText(MENU.map((name) => new RegExp(`${name}$`)));
 });
 
+test("the top bar shows the original logo, not the name in the website's font", async ({ page }) => {
+  await expectOriginalLogo(page.getByRole("link", { name: "Cannalogic home" }));
+  await page.setViewportSize(PHONE);
+  await expectOriginalLogo(page.getByRole("link", { name: "Cannalogic home" }));
+});
+
 test("on a phone the search icon opens the box, and Back, X and Escape close it", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.waitForLoadState("networkidle");
   const box = page.getByRole("searchbox", { name: "Search courses" });
   const open = page.getByRole("button", { name: "Search", exact: true });
-  await expect(page.getByText("Cannalogic", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cannalogic home" })).toBeVisible();
   await expect(box).toBeHidden();
 
   for (const close of [
