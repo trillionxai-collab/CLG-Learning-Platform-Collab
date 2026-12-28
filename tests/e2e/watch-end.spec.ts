@@ -75,7 +75,7 @@ test("after 5 seconds the next lesson opens", async ({ page }) => {
   await learner(page);
   await finish(page, lessons[0]);
   await expect(page.getByText("Up next in 5")).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("2. Breathing for the busy");
+  await expect(page.getByRole("main").getByRole("status")).toContainText("2. Breathing for the busy");
   await expect(page).toHaveURL(lessons[1].url, { timeout: 8000 });
   await expect(upNext(page)).toHaveCount(0);
   await expect(page.locator("iframe")).toHaveAttribute("src", /seed-video-2-2.*autoplay=true/);
