@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { DEMO_COOKIE, demoOn } from "@/lib/demo";
+import { demoOn } from "@/lib/demo";
 import { ALL_DAYS, chartPoints, hasStarted, learners, links, total } from "@/lib/partner-demo";
 import { proxy } from "@/proxy";
 
@@ -18,21 +18,20 @@ describe("where the affiliate demo opens", () => {
     expect(demoOn()).toBe(open);
   });
 
-  const visit = (path: string, cookie?: string) =>
-    proxy(new NextRequest(`https://example.com${path}`, { headers: cookie ? { cookie } : {} }));
+  const visit = (path: string) => proxy(new NextRequest(`https://example.com${path}`));
 
-  it("asks for the demo sign-in first", async () => {
+  it("opens without signing in, also from the first link sent out", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
-    expect((await visit("/partner/learners")).headers.get("location")).toBe("https://example.com/demo");
-    expect((await visit("/partner/learners", `${DEMO_COOKIE}=1`)).headers.get("location")).toBeNull();
+    expect((await visit("/partner/learners")).headers.get("location")).toBeNull();
+    expect((await visit("/demo")).headers.get("location")).toBe("https://example.com/partner");
   });
 
-  it("is an ordinary closed page on the live site, even with the demo cookie", async () => {
+  it("is an ordinary closed page on the live site", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test");
     for (const path of ["/demo", "/partner"]) {
-      expect((await visit(path, `${DEMO_COOKIE}=1`)).headers.get("location")).toBe("https://example.com/auth");
+      expect((await visit(path)).headers.get("location")).toBe("https://example.com/auth");
     }
   });
 });

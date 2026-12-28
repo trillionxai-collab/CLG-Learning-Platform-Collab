@@ -1,8 +1,8 @@
-import { demoSignOut } from "@/app/demo/actions";
 import { Avatar } from "@/components/partner/Avatar";
 import { CopyLink, ShareLink } from "@/components/partner/Share";
 import { SettingRows } from "@/components/partner/SettingRows";
 import { AccountLink, AccountRowContent, accountRowClass } from "@/components/profile/AccountRow";
+import { TapLink } from "@/components/ui/TapLink";
 import { ALL_DAYS, inviteLink, learners, partner, plural, total } from "@/lib/partner-demo";
 
 export default function PartnerProfilePage() {
@@ -54,11 +54,10 @@ export default function PartnerProfilePage() {
           ]}
         />
       </nav>
-      <form action={demoSignOut}>
-        <button type="submit" className={accountRowClass}>
-          <AccountRowContent icon="logout" label="Sign out" end={null} />
-        </button>
-      </form>
+      {/* The demo has no sign-in, so this only goes back to Home. */}
+      <TapLink href="/partner" className={accountRowClass}>
+        <AccountRowContent icon="logout" label="Sign out" end={null} />
+      </TapLink>
     </main>
   );
 }
