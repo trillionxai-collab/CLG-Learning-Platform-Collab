@@ -20,6 +20,21 @@ const LESSON_PAGE = /^\/courses\/[^/]+\/lessons\//;
 export function MainNav({ variant }: { variant: "rail" | "bottom" }) {
   const pathname = usePathname();
   if (LESSON_PAGE.test(pathname)) return null;
+  return <NavBar items={ITEMS} variant={variant} pathname={pathname} />;
+}
+
+export type NavItem = { href: string; label: string; icon: string; match: RegExp };
+
+/** The look of the menu, shared with the affiliate pages. */
+export function NavBar({
+  items,
+  variant,
+  pathname,
+}: {
+  items: NavItem[];
+  variant: "rail" | "bottom";
+  pathname: string;
+}) {
   const rail = variant === "rail";
 
   return (
@@ -28,10 +43,10 @@ export function MainNav({ variant }: { variant: "rail" | "bottom" }) {
       className={
         rail
           ? "sticky top-14 hidden w-20 shrink-0 flex-col self-start p-gutter-xs md:flex"
-          : "sticky bottom-0 z-30 grid grid-cols-4 border-t border-outline-variant bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+          : "sticky bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-outline-variant bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
       }
     >
-      {ITEMS.map((item) => {
+      {items.map((item) => {
         const active = item.match.test(pathname);
         return (
           <TapLink

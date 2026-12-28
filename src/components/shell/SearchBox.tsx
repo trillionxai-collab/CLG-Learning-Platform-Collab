@@ -10,11 +10,11 @@ const roundButton =
   "tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface hover:bg-surface-container md:hidden";
 
 /**
- * Searches the courses on Discover. Computers always show the box. Phones show
+ * Searches the courses on Discover, or what `action` lists. Computers always show the box. Phones show
  * an icon that lays the box over the top bar, where it stays while there are
  * results on screen.
  */
-export function SearchBox() {
+export function SearchBox({ action = "/", label = "Search courses" }: { action?: string; label?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = useSearchParams().get("q") ?? "";
@@ -31,7 +31,7 @@ export function SearchBox() {
   function close() {
     setOpenOn(null);
     if (input.current) input.current.value = "";
-    if (q) router.push("/");
+    if (q) router.push(action);
   }
 
   return (
@@ -40,7 +40,7 @@ export function SearchBox() {
         <Icon name="search" />
       </button>
       <Form
-        action="/"
+        action={action}
         role="search"
         onKeyDown={(event) => {
           if (event.key === "Escape") close();
@@ -59,8 +59,8 @@ export function SearchBox() {
             type="search"
             name="q"
             defaultValue={q}
-            aria-label="Search courses"
-            placeholder="Search courses"
+            aria-label={label}
+            placeholder={label}
             className="h-full min-w-0 flex-1 bg-transparent px-gutter-md text-[16px] text-on-surface placeholder:text-outline focus:outline-none md:text-[15px] max-md:[&::-webkit-search-cancel-button]:hidden"
           />
           <button

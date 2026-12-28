@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { DEMO_COOKIE, demoOn } from "@/lib/demo";
 import { publicEnv } from "@/lib/env.public";
 
 /**
@@ -22,6 +23,14 @@ function under(path: string, prefix: string) {
 }
 
 export async function proxy(request: NextRequest) {
+  // The affiliate demo has its own sign-in and only sample data: no Supabase.
+  const demoPath = request.nextUrl.pathname;
+  if (demoOn() && (under(demoPath, "/partner") || under(demoPath, "/demo"))) {
+    return under(demoPath, "/partner") && !request.cookies.has(DEMO_COOKIE)
+      ? NextResponse.redirect(new URL("/demo", request.url))
+      : NextResponse.next();
+  }
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

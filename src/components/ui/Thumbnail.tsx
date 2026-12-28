@@ -3,7 +3,8 @@ import { publicUrl } from "@/lib/storage";
 
 /**
  * 16:9 course image from the public thumbnails bucket. With no thumbnail it
- * renders a plain surface-colour block. Children (badges, progress bars) are
+ * renders a plain surface-colour block. A path starting with "/" is a file in
+ * `public` (the affiliate demo's pictures). Children (badges, progress bars) are
  * positioned over it.
  */
 export function Thumbnail({
@@ -22,7 +23,7 @@ export function Thumbnail({
       {path && (
         // Public URLs are already CDN-served, so skip the image optimiser.
         <Image
-          src={publicUrl("thumbnails", path)}
+          src={path.startsWith("/") ? path : publicUrl("thumbnails", path)}
           alt={alt}
           fill
           unoptimized
