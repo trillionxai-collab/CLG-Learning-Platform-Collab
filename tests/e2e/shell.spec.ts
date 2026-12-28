@@ -84,6 +84,24 @@ test("a lesson page has no menu and keeps no empty space for it", async ({ page 
   expect(gap).toBeLessThanOrEqual(1);
 });
 
+test("on a phone with the browser's bars showing, nothing is left empty under the menu", async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 729 });
+  // With the bars hidden the page would be 112px taller: that is what vh measures.
+  const client = await page.context().newCDPSession(page);
+  for (const path of ["/saved", "/my-courses"]) {
+    await page.goto(path);
+    await client.send("Emulation.setSmallViewportHeightDifferenceOverride", { difference: 112 });
+    await page.addStyleTag({ content: ".min-h-dvh { min-height: 100svh }" });
+    await expect(bottomBar(page)).toBeVisible();
+    const { menu, body } = await page.evaluate(() => ({
+      menu: document.querySelector('nav[aria-label="Bottom navigation"]')!.getBoundingClientRect().bottom,
+      body: document.body.getBoundingClientRect().bottom,
+    }));
+    expect(menu, `${path} is a short page`).toBeLessThanOrEqual(730);
+    expect(body - menu, path).toBeLessThanOrEqual(1);
+  }
+});
+
 test("no page scrolls sideways on a phone", async ({ page }) => {
   await page.setViewportSize(PHONE);
   for (const path of ["/", "/?q=calm", "/my-courses", "/saved", "/profile", "/profile/edit", "/profile/contact", "/profile/password", "/profile/purchases", await freeLessonUrl(), "/checkout"]) {
