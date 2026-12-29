@@ -342,7 +342,7 @@ test("Clear mobile number asks first, then frees the number for sign-up", async 
   // Taken: sign-up refuses the number.
   await page.goto("/auth");
   await startSignUp(page, newcomer, typed);
-  await expect(page.getByText("This mobile number is already registered. Sign in instead.")).toBeVisible();
+  await expect(page.getByText("This mobile number is already registered. Please log in instead.")).toBeVisible();
 
   await signIn(page, ADMIN);
   await page.goto(`/admin/users/${user.id}`);

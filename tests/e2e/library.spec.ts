@@ -247,7 +247,7 @@ test.describe("you", () => {
     const order = await main
       .getByRole("heading", { level: 2 })
       .or(main.getByRole("navigation", { name: "Your account" }).getByRole("link"))
-      .or(main.getByRole("button", { name: "Sign out" }))
+      .or(main.getByRole("button", { name: "Log out" }))
       .evaluateAll((all) => all.map((el) => el.querySelector("span:not([aria-hidden])")?.textContent ?? el.textContent));
     expect(order).toEqual([
       "Continue watching",
@@ -256,7 +256,7 @@ test.describe("you", () => {
       "Email and mobile",
       "Change password",
       "Purchase history",
-      "Sign out",
+      "Log out",
     ]);
 
     // Computers have My Courses in the side menu, so no second list here.
@@ -472,10 +472,10 @@ test.describe("you", () => {
     await expect(receipt).toBeHidden();
   });
 
-  test("Sign out ends the session", async ({ page }) => {
+  test("Log out ends the session", async ({ page }) => {
     await learner(page);
     await page.goto("/profile");
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(page).toHaveURL(/\/auth/);
+    await page.getByRole("button", { name: "Log out" }).click();
+    await expect(page).toHaveURL("/auth?tab=login");
   });
 });

@@ -8,9 +8,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const GENERIC = "Something went wrong. Please try again.";
 const WRONG_CODE = "That code is wrong or has expired.";
-const MOBILE_TAKEN = "This mobile number is already registered. Sign in instead.";
-const EMAIL_TAKEN = "This email is already registered. Sign in instead.";
-const SIGN_IN_AGAIN = "Your account is ready, but we couldn't sign you in. Please sign in.";
+const MOBILE_TAKEN = "This mobile number is already registered. Please log in instead.";
+const EMAIL_TAKEN = "This email is already registered. Please log in instead.";
+const SIGN_IN_AGAIN = "Your account is ready, but we couldn't log you in. Please log in.";
 const NOT_HUMAN = "We couldn't check that you're human. Please try again.";
 
 type Row = { data: unknown; error: unknown };

@@ -7,7 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 
 /**
  * "Clear mobile number" with an in-page confirm step (not `window.confirm`).
- * Clearing frees the number for its real owner to sign up with.
+ * Clearing frees the number for its real owner to register with.
  */
 export function ClearPhoneButton({ userId, phoneLabel }: { userId: string; phoneLabel: string }) {
   const router = useRouter();
@@ -52,8 +52,8 @@ export function ClearPhoneButton({ userId, phoneLabel }: { userId: string; phone
       className="flex max-w-lg flex-col gap-gutter-sm rounded-md border border-error bg-error-container p-gutter-md"
     >
       <p className="font-body text-body-md text-on-error-container">
-        Clear {phoneLabel}? The learner keeps their account and signs in with their email. The number becomes free for
-        its real owner to sign up with.
+        Clear {phoneLabel}? The learner keeps their account and logs in with their email. The number becomes free for
+        its real owner to register with.
       </p>
       <div className="flex gap-gutter-sm">
         <button

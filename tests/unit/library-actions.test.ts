@@ -780,7 +780,7 @@ describe("changePassword", () => {
     auth.signInWithPassword.mockResolvedValue({ error: { message: "down" } });
     expect(await change()).toEqual({
       ok: false,
-      error: "Your password was changed. Please sign in again.",
+      error: "Your password was changed. Please log in again.",
     });
   });
 });

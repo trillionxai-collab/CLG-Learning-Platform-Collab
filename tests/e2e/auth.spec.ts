@@ -27,8 +27,8 @@ async function signIn(page: Page, identifier: string, password: string) {
 
 type Details = { name: string; email: string; password: string };
 
-const MOBILE_TAKEN = "This mobile number is already registered. Sign in instead.";
-const EMAIL_TAKEN = "This email is already registered. Sign in instead.";
+const MOBILE_TAKEN = "This mobile number is already registered. Please log in instead.";
+const EMAIL_TAKEN = "This email is already registered. Please log in instead.";
 
 function details(prefix: string): Details {
   return { name: "Test Learner", email: uniqueEmail(prefix), password: "password123" };

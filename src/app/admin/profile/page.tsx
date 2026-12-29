@@ -55,7 +55,7 @@ export default async function AdminProfilePage() {
           className="inline-flex items-center gap-gutter-xs rounded-full border border-outline-variant px-gutter-lg py-gutter-sm font-label text-label-lg text-error hover:bg-error-container"
         >
           <Icon name="logout" className="text-title-md" />
-          Sign Out
+          Log Out
         </button>
       </form>
     </main>

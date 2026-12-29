@@ -87,7 +87,7 @@ export default async function YouPage() {
       </nav>
       <form action={signOut}>
         <button type="submit" className={accountRowClass}>
-          <AccountRowContent icon="logout" label="Sign out" end={null} />
+          <AccountRowContent icon="logout" label="Log out" end={null} />
         </button>
       </form>
     </main>

@@ -148,7 +148,7 @@ const MSG = {
   passwordShort: "At least 8 characters",
   passwordMismatch: "Passwords do not match",
   samePassword: "Choose a password different from your old one.",
-  passwordChangedSignIn: "Your password was changed. Please sign in again.",
+  passwordChangedSignIn: "Your password was changed. Please log in again.",
   emailNeedsPhoneCode: "Confirm this change with a WhatsApp code.",
   noPhone: "Add a mobile number to your account first.",
   emailRecoveryExpired: "Your email change has expired. Please start again.",

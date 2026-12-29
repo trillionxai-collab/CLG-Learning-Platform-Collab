@@ -210,14 +210,14 @@ test("the admin profile shows the account, changes the password and signs out", 
   await dialog.getByRole("button", { name: "Change Password" }).click();
   await expect(dialog.getByText("Your password has been changed.")).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("button", { name: "Sign Out" }).click();
-  await expect(page).toHaveURL(/\/auth/);
+  await page.getByRole("button", { name: "Log Out" }).click();
+  await expect(page).toHaveURL("/auth?tab=login");
   await signIn(page, user.email, "a-new-password-1");
   await expect(page).toHaveURL(/\/admin$/);
 
   await page.goto("/admin/profile");
-  await page.getByRole("button", { name: "Sign Out" }).click();
-  await expect(page).toHaveURL(/\/auth/);
+  await page.getByRole("button", { name: "Log Out" }).click();
+  await expect(page).toHaveURL("/auth?tab=login");
 });
 
 test("the admin adds a mobile and changes the email from the profile", async ({ page }) => {

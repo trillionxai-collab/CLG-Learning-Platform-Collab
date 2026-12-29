@@ -47,7 +47,7 @@ export function PasswordForm({ onClose }: { onClose?: () => void }) {
       >
         <FormDone>
           Your password has been changed.
-          <span className="block text-body-sm">Your other devices will be signed out.</span>
+          <span className="block text-body-sm">Your other devices will be logged out.</span>
         </FormDone>
         {onClose && <FormButtons submit="Done" />}
       </form>
