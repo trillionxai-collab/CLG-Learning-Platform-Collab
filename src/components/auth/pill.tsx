@@ -3,7 +3,7 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Icon } from "@/components/auth/ui";
 
-/** The round fields and the outlined button of the Sign In page, shared with Sign Up and Reset password. */
+/** The round fields and the outlined button of the Login form, shared with Register and Reset password. */
 
 export const labelClass = "text-[13px] font-bold text-ink lg:text-[13.5px]";
 export const pillClass =

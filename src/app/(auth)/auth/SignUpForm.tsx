@@ -15,7 +15,7 @@ const WHATSAPP_FAILED = "We couldn't send the WhatsApp code. Resend it when the 
 type Step = "details" | "mobile" | "code";
 
 /**
- * Sign Up tab. One page, three steps that reveal one after another:
+ * Register tab. One page, three steps that reveal one after another:
  * name + email + password → Continue; mobile → Send Verification; WhatsApp
  * code → Verify & Create Account. Nothing is saved until the last step.
  * Editing the mobile after a code was sent goes back to the mobile step.

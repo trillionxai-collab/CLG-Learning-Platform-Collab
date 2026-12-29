@@ -19,10 +19,10 @@ test.afterAll(async () => {
 });
 
 async function signIn(page: Page, identifier: string, password: string) {
-  await page.goto("/auth");
+  await page.goto("/auth?tab=login");
   await page.getByLabel("Email or Mobile Number").fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await page.getByRole("button", { name: "Login", exact: true }).click();
 }
 
 type Details = { name: string; email: string; password: string };
@@ -34,10 +34,9 @@ function details(prefix: string): Details {
   return { name: "Test Learner", email: uniqueEmail(prefix), password: "password123" };
 }
 
-/** Sign Up tab → name, email, password → Continue. */
+/** The page opens on Register → name, email, password → Continue. */
 async function fillDetails(page: Page, d: Details) {
   await page.goto("/auth");
-  await page.getByRole("tab", { name: "Sign Up" }).click();
   await page.getByLabel("Full Name").fill(d.name);
   await page.getByLabel("Email Address").fill(d.email);
   await page.getByLabel("Password", { exact: true }).fill(d.password);
@@ -187,11 +186,11 @@ test.describe("sign-in", () => {
   test("wrong password and unknown mobile show the same error", async ({ page }) => {
     await signIn(page, "learner@test.local", "wrong-password");
     await expect(page.getByText("Incorrect email/mobile or password.")).toBeVisible();
-    await expect(page).toHaveURL("/auth");
+    await expect(page).toHaveURL("/auth?tab=login");
 
     await signIn(page, uniquePhone().typed, "password123");
     await expect(page.getByText("Incorrect email/mobile or password.")).toBeVisible();
-    await expect(page).toHaveURL("/auth");
+    await expect(page).toHaveURL("/auth?tab=login");
   });
 });
 
@@ -200,7 +199,7 @@ test.describe("forgot password", () => {
     const user = await createTestUser();
     created.push(user.email);
 
-    await page.goto("/auth");
+    await page.goto("/auth?tab=login");
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await expect(page).toHaveURL("/auth/forgot");
     await page.getByLabel("Registered Email or Mobile Number").fill(user.email);
@@ -212,7 +211,7 @@ test.describe("forgot password", () => {
     await page.getByLabel("New Password", { exact: true }).fill("newpass123");
     await page.getByLabel("Confirm New Password", { exact: true }).fill("newpass123");
     await page.getByRole("button", { name: "Reset Password" }).click();
-    await expect(page).toHaveURL("/auth");
+    await expect(page).toHaveURL("/auth?tab=login");
 
     await signIn(page, user.email, "newpass123");
     await expect(page).toHaveURL("/");
@@ -234,7 +233,7 @@ test.describe("forgot password", () => {
     await page.getByLabel("New Password", { exact: true }).fill("newpass123");
     await page.getByLabel("Confirm New Password", { exact: true }).fill("newpass123");
     await page.getByRole("button", { name: "Reset Password" }).click();
-    await expect(page).toHaveURL("/auth");
+    await expect(page).toHaveURL("/auth?tab=login");
 
     await signIn(page, typed, "newpass123");
     await expect(page).toHaveURL("/");
@@ -253,6 +252,13 @@ test.describe("forgot password", () => {
     expect(await countMail(user.email)).toBe(before);
   });
 
+  test("Back to Login opens the Login tab", async ({ page }) => {
+    await page.goto("/auth/forgot");
+    await page.getByRole("link", { name: "Back to Login" }).click();
+    await expect(page).toHaveURL("/auth?tab=login");
+    await expect(page.getByRole("tab", { name: "Login" })).toHaveAttribute("aria-selected", "true");
+  });
+
   test("unknown email and unknown mobile", async ({ page }) => {
     await page.goto("/auth/forgot");
     await page.getByLabel("Registered Email or Mobile Number").fill(uniqueEmail("nobody"));
@@ -269,6 +275,9 @@ test.describe("guards", () => {
   test("signed out: /my-courses → /auth", async ({ page }) => {
     await page.goto("/my-courses");
     await expect(page).toHaveURL("/auth");
+    await expect(page.getByRole("tab", { name: "Register" })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: "Login" }).click();
+    await expect(page.getByRole("button", { name: "Login", exact: true })).toBeVisible();
   });
 
   test("learner: /admin → /", async ({ page }) => {
@@ -281,8 +290,10 @@ test.describe("guards", () => {
   test("signed-in learner on /auth → /", async ({ page }) => {
     await signIn(page, "learner@test.local", "password123");
     await expect(page).toHaveURL("/");
-    await page.goto("/auth");
-    await expect(page).toHaveURL("/");
+    for (const path of ["/auth", "/auth?tab=login"]) {
+      await page.goto(path);
+      await expect(page).toHaveURL("/");
+    }
   });
 
   test("admin: learner pages → /admin", async ({ page }) => {
@@ -299,6 +310,6 @@ test.describe("guards", () => {
     created.push(user.email);
     await signIn(page, user.email, user.password);
     await expect(page.getByText("Incorrect email/mobile or password.")).toBeVisible();
-    await expect(page).toHaveURL("/auth");
+    await expect(page).toHaveURL("/auth?tab=login");
   });
 });

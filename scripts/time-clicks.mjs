@@ -86,10 +86,10 @@ function watchTap({ to, timeout }) {
 async function session(browser, email) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
-  await page.goto(`${BASE}/auth`);
+  await page.goto(`${BASE}/auth?tab=login`);
   await page.getByLabel("Email or Mobile Number").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("password123");
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await page.getByRole("button", { name: "Login", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/auth"));
   return page;
 }

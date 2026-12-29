@@ -9,9 +9,9 @@ import { AuthCard, AuthScene } from "@/components/auth/AuthScene";
 import { Field, PasswordField, SubmitButton, hintClass, pillClass } from "@/components/auth/pill";
 import { FormError, Icon } from "@/components/auth/ui";
 
-type Tab = "signin" | "signup";
+type Tab = "register" | "login";
 
-/** 0a. Sign In / Sign Up (Stitch "Sign In Variant B"): one layout, two columns from lg up. */
+/** 0a. Register / Login (Stitch "Sign In Variant B"): one layout, two columns from lg up. */
 export function AuthForms({
   initialTab,
   guideEmbedUrl,
@@ -37,8 +37,8 @@ export function AuthForms({
           >
             {(
               [
-                ["signin", "Sign In", "person"],
-                ["signup", "Sign Up", "person_add"],
+                ["register", "Register", "person_add"],
+                ["login", "Login", "person"],
               ] as const
             ).map(([value, label, icon]) => (
               <button
@@ -57,7 +57,7 @@ export function AuthForms({
             ))}
           </div>
 
-          {tab === "signin" ? <SignInPanel /> : <SignUpForm />}
+          {tab === "register" ? <SignUpForm /> : <SignInPanel />}
         </AuthCard>
       </main>
     </AuthScene>
@@ -190,7 +190,7 @@ function SignInPanel() {
           placeholder="you@example.com or 98765 43210"
           className={pillClass}
         />
-        <p className={hintClass}>One sign in for both Learner and Partner accounts.</p>
+        <p className={hintClass}>One login for both Learner and Partner accounts.</p>
       </Field>
 
       <Field
@@ -215,7 +215,7 @@ function SignInPanel() {
 
       <FormError message={error} />
 
-      <SubmitButton pending={pending}>Sign In</SubmitButton>
+      <SubmitButton pending={pending}>Login</SubmitButton>
     </form>
   );
 }

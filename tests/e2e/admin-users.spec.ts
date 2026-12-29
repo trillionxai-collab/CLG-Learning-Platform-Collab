@@ -341,7 +341,6 @@ test("Clear mobile number asks first, then frees the number for sign-up", async 
 
   // Taken: sign-up refuses the number.
   await page.goto("/auth");
-  await page.getByRole("tab", { name: "Sign Up" }).click();
   await startSignUp(page, newcomer, typed);
   await expect(page.getByText("This mobile number is already registered. Sign in instead.")).toBeVisible();
 
@@ -365,7 +364,6 @@ test("Clear mobile number asks first, then frees the number for sign-up", async 
   // Free: a new sign-up with that number gets as far as the email code.
   await page.context().clearCookies();
   await page.goto("/auth");
-  await page.getByRole("tab", { name: "Sign Up" }).click();
   await startSignUp(page, newcomer, typed);
   await expect(page.getByLabel("WhatsApp Verification Code", { exact: true })).toBeVisible();
 });

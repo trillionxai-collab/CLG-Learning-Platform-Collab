@@ -19,7 +19,7 @@ export default async function AuthPage({ searchParams }: PageProps<"/auth">) {
   // thumbnail.
   return (
     <AuthForms
-      initialTab={tab === "signup" ? "signup" : "signin"}
+      initialTab={tab === "login" ? "login" : "register"}
       guideEmbedUrl={guideEmbedUrl(publicEnv.NEXT_PUBLIC_GUIDE_VIDEO_ID)}
     />
   );

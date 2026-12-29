@@ -471,11 +471,11 @@ export async function setNewPassword(input: {
 
   cookieStore.delete(PASSWORD_RESET_COOKIE);
   await supabase.auth.signOut();
-  redirect("/auth");
+  redirect("/auth?tab=login");
 }
 
 export async function signOut(): Promise<void> {
   const supabase = await createServerClient();
   await supabase.auth.signOut();
-  redirect("/auth");
+  redirect("/auth?tab=login");
 }

@@ -461,6 +461,11 @@ describe("CAPTCHA on sends", () => {
   });
 });
 
+it("logging out ends the session and opens the Login tab", async () => {
+  await expect(actions.signOut()).rejects.toThrow(/^REDIRECT \/auth\?tab=login$/);
+  expect(auth.signOut).toHaveBeenCalled();
+});
+
 describe("a new password needs a code just checked", () => {
   const input = { password: "newpass123", confirm: "newpass123" };
   const EXPIRED = "Your reset session has expired. Please start again.";
@@ -487,7 +492,7 @@ describe("a new password needs a code just checked", () => {
   ])("the right code by %s allows one change", async (_label, identifier, profile) => {
     lookup = profile;
     expect(await actions.verifyResetOtp({ identifier, token: "123456" })).toEqual({ ok: true });
-    await expect(actions.setNewPassword(input)).rejects.toThrow("REDIRECT /auth");
+    await expect(actions.setNewPassword(input)).rejects.toThrow(/^REDIRECT \/auth\?tab=login$/);
     expect(auth.updateUser).toHaveBeenCalledWith({ password: "newpass123" });
     expect(cookieJar.size).toBe(0);
   });

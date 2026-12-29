@@ -191,7 +191,7 @@ test("a valid session whose profile is gone is signed out, not looped", async ({
     await db.from("profiles").delete().eq("id", user.id);
     await page.goto("/");
     await expect(page).toHaveURL(/\/auth$/);
-    await expect(page.getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Register" })).toHaveAttribute("aria-selected", "true");
     // The session cookies are cleared: Discover is guarded again.
     await page.goto("/");
     await expect(page).toHaveURL(/\/auth$/);

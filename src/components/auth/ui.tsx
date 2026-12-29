@@ -47,11 +47,11 @@ export function SuccessBanner({ children }: { children: ReactNode }) {
 export function BackToSignIn() {
   return (
     <Link
-      href="/auth"
+      href="/auth?tab=login"
       className="mx-auto flex w-fit items-center gap-2 text-[13px] font-bold text-forest hover:underline lg:text-[13.5px]"
     >
       <Icon name="arrow_back" className="text-[18px]" />
-      <span>Back to Sign In</span>
+      <span>Back to Login</span>
     </Link>
   );
 }

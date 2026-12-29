@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 const jakarta = Plus_Jakarta_Sans({ weight: ["400", "500", "600", "700", "800"], subsets: ["latin"] });
 
-/** The page around Sign In, Sign Up and Reset password: cream, the logo on top, leaves at the bottom. */
+/** The page around Register, Login and Reset password: cream, the logo on top, leaves at the bottom. */
 export function AuthScene({ children }: { children: ReactNode }) {
   return (
     <div

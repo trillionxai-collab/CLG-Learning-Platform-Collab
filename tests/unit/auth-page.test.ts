@@ -17,10 +17,21 @@ vi.mock("@/app/(auth)/auth/AuthForms", () => ({ AuthForms: () => null }));
 
 import AuthPage from "@/app/(auth)/auth/page";
 
-async function render() {
-  const element = await AuthPage({ searchParams: Promise.resolve({}) } as never);
-  return (element as { props: { guideEmbedUrl: string | null } }).props;
+async function render(params: Record<string, string | string[]> = {}) {
+  const element = await AuthPage({ searchParams: Promise.resolve(params) } as never);
+  return (element as { props: { initialTab: string; guideEmbedUrl: string | null } }).props;
 }
+
+describe("which tab opens", () => {
+  it.each([
+    ["nothing", {}, "register"],
+    ["login", { tab: "login" }, "login"],
+    ["an unknown value", { tab: "x" }, "register"],
+    ["a repeated value", { tab: ["login", "login"] }, "register"],
+  ])("tab: %s", async (_label, params, tab) => {
+    expect((await render(params as Record<string, string | string[]>)).initialTab).toBe(tab);
+  });
+});
 
 describe("sign-in page guide video", () => {
   beforeEach(() => {
